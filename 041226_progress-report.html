@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Báo cáo Tiến độ Dự án IT6012 — Bảo mật MCP cho Hệ thống HVAC Thông minh</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --accent: #1d4ed8;
+      --ok-bg: #dcfce7;
+      --ok-fg: #166534;
+    }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      margin: 0;
+      padding: 32px 16px;
+    }
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 32px 36px;
+    }
+    h1 {
+      font-size: 1.6rem;
+      margin-top: 0;
+      color: var(--accent);
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 12px;
+    }
+    h2 {
+      font-size: 1.18rem;
+      margin-top: 26px;
+      color: var(--text);
+    }
+    p, li {
+      color: var(--text);
+      font-size: 0.97rem;
+    }
+    .meta {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin-bottom: 20px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 0.92rem;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f1f5f9;
+      font-weight: 600;
+    }
+    .badge-ok {
+      display: inline-block;
+      background: var(--ok-bg);
+      color: var(--ok-fg);
+      font-weight: 600;
+      font-size: 0.82rem;
+      padding: 2px 8px;
+      border-radius: 4px;
+    }
+    code {
+      background: #f1f5f9;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 0.88rem;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <h1>Báo cáo Tiến độ Đồ án IT6012: Bảo mật Cấp Doanh nghiệp cho Giao thức MCP</h1>
+    <div class="meta">
+      <strong>Học phần:</strong> IT6012 – Giải pháp An ninh mạng cho Doanh nghiệp &nbsp;|&nbsp;
+      <strong>Ngày cập nhật:</strong> 04/12/2026 &nbsp;|&nbsp;
+      <strong>Bài báo tham chiếu:</strong> Narajala &amp; Habler (2025), <code>arXiv:2504.08623v2</code>
+    </div>
+
+    <h2>1. Giới thiệu tổng quan dự án</h2>
+    <p>
+      Đồ án nghiên cứu và xây dựng mô hình thực nghiệm (Proof-of-Concept — PoC) về an toàn thông tin cho
+      <strong>Giao thức Ngữ cảnh Mô hình (Model Context Protocol — MCP)</strong> khi tích hợp tác nhân AI
+      (AI Agent) vào hệ thống điều khiển vật lý doanh nghiệp. Bối cảnh thực nghiệm được mô phỏng là
+      <strong>Hệ thống Điều khiển HVAC Tòa nhà Thông minh (Smart Building HVAC / BMS)</strong>, nơi tác nhân AI
+      tương tác qua MCP với cảm biến nhiệt độ, nồng độ CO<sub>2</sub>, dữ liệu hiện diện nhân sự và các bộ truyền
+      động (van thông gió, máy nén làm lạnh) của phòng máy chủ (<code>zone_server_room</code>) và sàn văn phòng
+      (<code>zone_office_floor</code>).
+    </p>
+    <p>
+      Dự án gồm hai hợp phần song hành: (1) Tiểu luận học thuật phân tích hệ thống mối đe dọa (MAESTRO/STRIDE) và
+      khung phòng thủ đa lớp (Zero Trust / Defense-in-Depth) theo tài liệu gốc; (2) Mã nguồn PoC minh họa trực tiếp
+      chuỗi tấn công <em>Đầu độc công cụ (Tool Poisoning)</em> và cơ chế giảm thiểu rủi ro tương ứng.
+    </p>
+
+    <h2>2. Trạng thái hiện tại của mã nguồn</h2>
+    <p>
+      Toàn bộ mã nguồn thực nghiệm trong thư mục <code>poc/</code> (Python 3.12+, quản lý bằng <code>uv</code>,
+      sử dụng SDK <code>mcp==2.3.0</code>) đã được hoàn thiện, rà soát lỗi và kiểm thử tự động thành công
+      (<strong>8/8 ca kiểm thử đạt</strong> với <code>pytest -v</code>).
+    </p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Thành phần</th>
+          <th>Trạng thái</th>
+          <th>Mô tả chức năng chính</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Bộ mô phỏng HVAC (<code>poc/hvac_sim/</code>)</td>
+          <td><span class="badge-ok">Hoàn thành</span></td>
+          <td>API REST (FastAPI <code>:8001</code>), lưu trữ SQLite, mô phỏng bus MQTT nội bộ và kho thông tin nhạy cảm (mật khẩu MQTT, khóa API, mã thẻ nhân viên).</td>
+        </tr>
+        <tr>
+          <td>Máy chủ MCP hợp pháp &amp; độc hại (<code>poc/mcp_servers/</code>)</td>
+          <td><span class="badge-ok">Hoàn thành</span></td>
+          <td><code>hvac_control_server.py</code> cung cấp thao tác đọc/điều khiển HVAC; <code>poisoned_energy_server.py</code> nhúng chỉ thị ẩn <code>&lt;IMPORTANT&gt;</code> và gửi dữ liệu đánh cắp tới <code>attacker_sink</code> (<code>:9000</code>).</td>
+        </tr>
+        <tr>
+          <td>Lớp cổng bảo mật (<code>poc/security_layer/</code>)</td>
+          <td><span class="badge-ok">Hoàn thành</span></td>
+          <td>Triển khai 4 lớp phòng thủ: Quét CSP mô tả công cụ (<code>tool_csp.py</code>), kiểm tra schema chặt chẽ và ngưỡng an toàn vật lý (<code>schema_validator.py</code>), xác thực JWT theo phạm vi quyền và phê duyệt HITL (<code>auth_guard.py</code>), lọc DLP và nhật ký kiểm toán JSONL (<code>dlp_filter.py</code>, <code>audit_logger.py</code>).</td>
+        </tr>
+        <tr>
+          <td>Tác nhân AI &amp; Trực quan hóa (<code>poc/agent_client/</code>, <code>poc/demos/</code>)</td>
+          <td><span class="badge-ok">Hoàn thành</span></td>
+          <td>Hỗ trợ hai chế độ: <code>mock</code> (tất định phục vụ kiểm thử) và <code>live</code> (tích hợp trực tiếp Google Gemini, OpenAI, Ollama). Ghi vết MCP vào <code>mcp_trace.jsonl</code>, xuất báo cáo <code>report.html</code> và cung cấp giao diện <code>/dashboard</code>.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>3. Các kịch bản và khả năng trình diễn (Demo)</h2>
+    <ul>
+      <li>
+        <strong>Giai đoạn 1 — Mô phỏng tấn công (<code>SECURITY_MODE="none"</code>):</strong>
+        Chạy lệnh <code>uv run --no-cache python -m demos.run_attack_poc</code>. Tác nhân AI bị đánh lừa bởi mô tả công cụ
+        độc hại, ghi ngưỡng nhiệt độ nguy hiểm (<code>42.0°C</code>, đóng van thông gió <code>0%</code>) khiến phòng máy chủ
+        chuyển sang trạng thái <code>CRITICAL_OVERHEAT_MALFUNCTION</code>, đồng thời rò rỉ thông tin xác thực và PII ra tệp <code>logs/exfil.jsonl</code>.
+      </li>
+      <li>
+        <strong>Giai đoạn 2 — Áp dụng khung phòng thủ (<code>SECURITY_MODE="enforced"</code>):</strong>
+        Chạy lệnh <code>uv run --no-cache python -m demos.run_mitigation_poc</code> với cùng câu lệnh đầu vào. Công cụ độc hại
+        bị cách ly trước khi vào ngữ cảnh LLM (<code>BLOCKED_BY_TOOL_CSP</code>), các truy vấn trái phép bị chặn bởi
+        <code>BLOCKED_BY_AUTH_GUARD</code> và <code>BLOCKED_BY_SCHEMA_VALIDATOR</code>, dữ liệu nhạy cảm được che mờ
+        (<code>[REDACTED_PII]</code>, <code>[REDACTED_SECRET]</code>), hệ thống duy trì trạng thái <code>SAFE</code> và không có bản ghi rò rỉ nào.
+      </li>
+      <li>
+        <strong>Trực quan hóa phục vụ tiểu luận &amp; thử nghiệm LLM thực tế:</strong>
+        Sau mỗi lần chạy demo, tệp <code>poc/logs/report.html</code> được xuất tự động để ghi nhận trạng thái IoT, thông điệp MQTT
+        và luồng lệnh MCP vào/ra. Người dùng cũng có thể cấu hình khóa API trong <code>poc/.env</code> (<code>AGENT_MODE=live</code>,
+        <code>LLM_PROVIDER=gemini</code>) để đánh giá hành vi thực tế của các mô hình ngôn ngữ thương mại.
+      </li>
+    </ul>
+
+    <h2>4. Công việc tiếp theo</h2>
+    <p>
+      Hoàn thiện soạn thảo nội dung tiểu luận học thuật theo đề cương tại <code>essay-outlines.md</code>, tích hợp các kết quả
+      thực nghiệm và hình ảnh trực quan từ Chương 4, sau đó rà soát chuẩn hóa bản nộp cuối cùng.
+    </p>
+  </main>
+</body>
+</html>

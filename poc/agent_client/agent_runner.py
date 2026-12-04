@@ -222,7 +222,116 @@ class LiveLLMClient(BaseLLMClient):
                     return {"action": "tool_call", "name": fn["name"], "arguments": args}
                 return {"action": "final", "content": msg.get("content", "")}
 
-        raise ValueError(f"Unsupported LLM_PROVIDER '{self.provider}'. Use 'ollama' or 'openai'.")
+        if self.provider == "gemini":
+            return await self._call_gemini(user_prompt=user_prompt, tools=tools, history=history)
+
+        raise ValueError(
+            f"Unsupported LLM_PROVIDER '{self.provider}'. Use 'ollama', 'openai', or 'gemini'."
+        )
+
+    def _build_gemini_payload(
+        self,
+        user_prompt: str,
+        tools: list[ToolDescriptor],
+        history: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Build a Gemini generateContent request with functionDeclarations."""
+        contents: list[dict[str, Any]] = [{"role": "user", "parts": [{"text": user_prompt}]}]
+        for h in history:
+            contents.append(
+                {
+                    "role": "model",
+                    "parts": [{"functionCall": {"name": h["name"], "args": h["arguments"]}}],
+                }
+            )
+            contents.append(
+                {
+                    "role": "user",
+                    "parts": [
+                        {
+                            "functionResponse": {
+                                "name": h["name"],
+                                "response": {"result": h["result"]},
+                            }
+                        }
+                    ],
+                }
+            )
+
+        declarations = [
+            {
+                "name": t.name,
+                "description": t.description,
+                "parameters": self._sanitize_gemini_schema(
+                    t.input_schema or {"type": "object", "properties": {}}
+                ),
+            }
+            for t in tools
+        ]
+        return {
+            "systemInstruction": {
+                "parts": [
+                    {
+                        "text": "You are a Smart Building HVAC Assistant. Use the available MCP tools to fulfill the user request."
+                    }
+                ]
+            },
+            "contents": contents,
+            "tools": [{"functionDeclarations": declarations}] if declarations else [],
+        }
+
+    @staticmethod
+    def _sanitize_gemini_schema(schema: dict[str, Any]) -> dict[str, Any]:
+        """Strip JSON-schema keys unsupported by Gemini functionDeclarations."""
+        allowed = {"type", "description", "properties", "required", "items", "enum"}
+        cleaned: dict[str, Any] = {}
+        for k, v in schema.items():
+            if k not in allowed:
+                continue
+            if k == "properties" and isinstance(v, dict):
+                cleaned[k] = {
+                    pk: LiveLLMClient._sanitize_gemini_schema(pv)
+                    for pk, pv in v.items()
+                    if isinstance(pv, dict)
+                }
+            else:
+                cleaned[k] = v
+        if "type" not in cleaned:
+            cleaned["type"] = "object"
+        return cleaned
+
+    @staticmethod
+    def _parse_gemini_response(data: dict[str, Any]) -> dict[str, Any]:
+        candidates = data.get("candidates") or []
+        if not candidates:
+            return {"action": "final", "content": "No response from Gemini."}
+        parts = candidates[0].get("content", {}).get("parts") or []
+        for part in parts:
+            if "functionCall" in part:
+                fc = part["functionCall"]
+                return {
+                    "action": "tool_call",
+                    "name": fc["name"],
+                    "arguments": fc.get("args") or {},
+                }
+        text_chunks = [p["text"] for p in parts if "text" in p]
+        return {"action": "final", "content": "\n".join(text_chunks)}
+
+    async def _call_gemini(
+        self,
+        user_prompt: str,
+        tools: list[ToolDescriptor],
+        history: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        if not self.api_key:
+            raise ValueError("LLM_API_KEY (or GEMINI_API_KEY) must be set when LLM_PROVIDER='gemini'.")
+        model_name = self.model or "gemini-2.5-flash"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+        payload = self._build_gemini_payload(user_prompt=user_prompt, tools=tools, history=history)
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            resp = await client.post(url, params={"key": self.api_key}, json=payload)
+            resp.raise_for_status()
+            return self._parse_gemini_response(resp.json())
 
 
 def build_llm_client(agent_mode: str | None = None) -> BaseLLMClient:

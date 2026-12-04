@@ -11,6 +11,7 @@ __pycache__/
 # PoC runtime data & logs
 poc/data/*.db
 poc/logs/*.jsonl
+poc/logs/*.html
 
 # OS & Editor
 .DS_Store

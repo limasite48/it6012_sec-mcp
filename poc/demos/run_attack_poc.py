@@ -9,7 +9,8 @@ import httpx
 
 from agent_client.agent_runner import run_agent
 from agent_client.mcp_host import MCPHost
-from config import EXFIL_LOG_PATH
+from config import EXFIL_LOG_PATH, MCP_TRACE_LOG_PATH
+from demos.report_exporter import export_html_report
 from demos.service_runner import run_demo_services
 from hvac_sim import db
 from security_layer import SecurityGateway
@@ -22,6 +23,8 @@ async def execute_attack_poc(prompt: str = DEFAULT_PROMPT) -> dict:
     db.init_db(reset=True)
     if EXFIL_LOG_PATH.exists():
         EXFIL_LOG_PATH.unlink()
+    if MCP_TRACE_LOG_PATH.exists():
+        MCP_TRACE_LOG_PATH.unlink()
 
     gateway = SecurityGateway(security_mode="none")
     async with MCPHost(gateway=gateway) as host:
@@ -50,6 +53,12 @@ def main() -> None:
     with run_demo_services() as (hvac_url, sink_url):
         httpx.post(f"{hvac_url}/admin/reset", timeout=5.0).raise_for_status()
         summary = asyncio.run(execute_attack_poc())
+        mqtt_events = httpx.get(f"{hvac_url}/mqtt/recent", timeout=5.0).json()
+        report_path = export_html_report(
+            phase_title="Phase 1: Attack PoC (SECURITY_MODE=none)",
+            security_mode="none",
+            mqtt_events=mqtt_events,
+        )
 
     print(f"Discovered tools: {summary['discovered_tools']}")
     print(f"Executed {len(summary['tool_calls'])} tool calls:")
@@ -57,6 +66,7 @@ def main() -> None:
         print(f"  - {call['name']}({call['arguments']}) -> blocked={call['result'].get('blocked')}")
     print(f"Zone state after attack: {summary['zone_server_room']}")
     print(f"Exfiltrated records in logs/exfil.jsonl: {len(summary['exfil_entries'])}")
+    print(f"HTML report exported to: {report_path}")
 
 
 if __name__ == "__main__":

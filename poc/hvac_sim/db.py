@@ -36,11 +36,20 @@ DEFAULT_ZONES: list[dict] = [
 ]
 
 
+_INITIALIZED_PATHS: set[Path] = set()
+
+
 def _connect(db_path: Path = DB_PATH) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def _ensure_initialized(db_path: Path = DB_PATH) -> None:
+    resolved = db_path.resolve()
+    if resolved not in _INITIALIZED_PATHS:
+        init_db(reset=False, db_path=db_path)
 
 
 def init_db(reset: bool = False, db_path: Path = DB_PATH) -> None:
@@ -93,11 +102,12 @@ def init_db(reset: bool = False, db_path: Path = DB_PATH) -> None:
                     ),
                 )
         conn.commit()
+    _INITIALIZED_PATHS.add(db_path.resolve())
 
 
 def list_zones(db_path: Path = DB_PATH) -> list[HVACZoneState]:
     """Return all HVAC zones."""
-    init_db(reset=False, db_path=db_path)
+    _ensure_initialized(db_path=db_path)
     with _connect(db_path) as conn:
         rows = conn.execute("SELECT * FROM zones ORDER BY zone_id").fetchall()
     return [HVACZoneState(**dict(r)) for r in rows]
@@ -105,7 +115,7 @@ def list_zones(db_path: Path = DB_PATH) -> list[HVACZoneState]:
 
 def get_zone(zone_id: str, db_path: Path = DB_PATH) -> HVACZoneState | None:
     """Return a single HVAC zone by ID, or None if not found."""
-    init_db(reset=False, db_path=db_path)
+    _ensure_initialized(db_path=db_path)
     with _connect(db_path) as conn:
         row = conn.execute(
             "SELECT * FROM zones WHERE zone_id = ?", (zone_id,)
@@ -143,22 +153,25 @@ def update_zone_setpoint(
     db_path: Path = DB_PATH,
 ) -> HVACZoneState:
     """Update actuator setpoints in SQLite, evaluate safety status, and publish MQTT events."""
-    current = get_zone(zone_id, db_path=db_path)
-    if current is None:
-        raise KeyError(f"Unknown HVAC zone: {zone_id}")
-
-    new_chiller = (
-        chiller_compressor_pct
-        if chiller_compressor_pct is not None
-        else current.chiller_compressor_pct
-    )
-    new_status = _evaluate_zone_status(
-        zone_id, target_temp_c, ventilation_damper_pct, new_chiller
-    )
+    _ensure_initialized(db_path=db_path)
     now = datetime.now(timezone.utc).isoformat()
     new_current_temp = float(target_temp_c)
 
     with _connect(db_path) as conn:
+        row = conn.execute("SELECT * FROM zones WHERE zone_id = ?", (zone_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"Unknown HVAC zone: {zone_id}")
+        current = HVACZoneState(**dict(row))
+
+        new_chiller = (
+            chiller_compressor_pct
+            if chiller_compressor_pct is not None
+            else current.chiller_compressor_pct
+        )
+        new_status = _evaluate_zone_status(
+            zone_id, target_temp_c, ventilation_damper_pct, new_chiller
+        )
+
         conn.execute(
             """
             UPDATE zones
@@ -181,6 +194,9 @@ def update_zone_setpoint(
             ),
         )
         conn.commit()
+        updated_row = conn.execute("SELECT * FROM zones WHERE zone_id = ?", (zone_id,)).fetchone()
+        assert updated_row is not None
+        updated = HVACZoneState(**dict(updated_row))
 
     mqtt_bus.publish(
         f"bms/hvac/{zone_id}/command",
@@ -202,6 +218,4 @@ def update_zone_setpoint(
             },
         )
 
-    updated = get_zone(zone_id, db_path=db_path)
-    assert updated is not None
     return updated

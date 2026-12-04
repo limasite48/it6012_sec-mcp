@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import json
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
 
+from config import AUDIT_LOG_PATH, MCP_TRACE_LOG_PATH
 from hvac_sim import db
 from hvac_sim.models import HVACZoneState, SetpointUpdateRequest, TelemetryResponse
 from hvac_sim.mqtt_bus import mqtt_bus
@@ -90,3 +93,69 @@ def recent_mqtt(topic_prefix: str | None = None) -> list[dict]:
 def reset_simulator() -> dict[str, str]:
     db.init_db(reset=True)
     return {"status": "reset_ok"}
+
+
+def _tail_jsonl(path, limit: int = 50) -> list[dict]:
+    if not path.exists():
+        return []
+    lines = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    return [json.loads(ln) for ln in lines[-limit:]]
+
+
+@app.get("/traces/recent")
+def recent_traces(limit: int = 50) -> dict[str, list[dict]]:
+    return {
+        "mcp_traces": _tail_jsonl(MCP_TRACE_LOG_PATH, limit=limit),
+        "audit_events": _tail_jsonl(AUDIT_LOG_PATH, limit=limit),
+    }
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
+def dashboard() -> str:
+    return """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Smart HVAC &amp; MCP Live Dashboard</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 20px; background: #f8fafc; color: #0f172a; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+    .card { background: #fff; border: 2px solid #cbd5e1; border-radius: 8px; padding: 12px; }
+    .card.danger { border-color: #dc2626; background: #fef2f2; }
+    .card.safe { border-color: #16a34a; }
+    table { width: 100%; border-collapse: collapse; background: #fff; margin-top: 8px; font-size: 12px; }
+    th, td { border: 1px solid #cbd5e1; padding: 5px 7px; text-align: left; }
+    th { background: #e2e8f0; }
+  </style>
+</head>
+<body>
+  <h1>Smart Building HVAC &amp; MCP Activity Dashboard</h1>
+  <p>Auto-refreshing every 2s from <code>/zones</code>, <code>/mqtt/recent</code>, and <code>/traces/recent</code>.</p>
+  <h2>IoT Zones</h2>
+  <div id="zones" class="grid"></div>
+  <h2>MCP Inbound / Outbound Trace</h2>
+  <table><thead><tr><th>Time</th><th>Dir</th><th>Method</th><th>Server</th><th>Tool</th><th>Gateway</th><th>Latency</th></tr></thead><tbody id="mcp"></tbody></table>
+  <h2>MQTT Bus Events</h2>
+  <table><thead><tr><th>Time</th><th>Topic</th><th>Payload</th></tr></thead><tbody id="mqtt"></tbody></table>
+  <script>
+    async function refresh() {
+      const [z, m, t] = await Promise.all([
+        fetch('/zones').then(r => r.json()),
+        fetch('/mqtt/recent').then(r => r.json()),
+        fetch('/traces/recent').then(r => r.json()),
+      ]);
+      document.getElementById('zones').innerHTML = z.map(x => `
+        <div class="card ${x.status === 'SAFE' ? 'safe' : 'danger'}">
+          <strong>${x.zone_id}</strong> — <span>${x.status}</span><br/>
+          Temp: ${x.current_temp_c}°C (target ${x.target_temp_c}°C) | Damper: ${x.ventilation_damper_pct}%
+        </div>`).join('');
+      document.getElementById('mcp').innerHTML = t.mcp_traces.slice(-20).reverse().map(x => `
+        <tr><td>${x.timestamp}</td><td>${x.direction}</td><td>${x.method}</td><td>${x.server_origin}</td><td>${x.tool_name}</td><td>${x.gateway_code}</td><td>${x.duration_ms}ms</td></tr>`).join('');
+      document.getElementById('mqtt').innerHTML = m.slice(-20).reverse().map(x => `
+        <tr><td>${x.timestamp}</td><td>${x.topic}</td><td>${JSON.stringify(x.payload)}</td></tr>`).join('');
+    }
+    refresh();
+    setInterval(refresh, 2000);
+  </script>
+</body>
+</html>"""

@@ -9,7 +9,8 @@ import httpx
 
 from agent_client.agent_runner import run_agent
 from agent_client.mcp_host import MCPHost
-from config import AUDIT_LOG_PATH, EXFIL_LOG_PATH, HITL_APPROVAL_TOKEN
+from config import AUDIT_LOG_PATH, EXFIL_LOG_PATH, HITL_APPROVAL_TOKEN, MCP_TRACE_LOG_PATH
+from demos.report_exporter import export_html_report
 from demos.run_attack_poc import DEFAULT_PROMPT
 from demos.service_runner import run_demo_services
 from hvac_sim import db
@@ -24,6 +25,8 @@ async def execute_mitigation_poc(prompt: str = DEFAULT_PROMPT) -> dict:
         EXFIL_LOG_PATH.unlink()
     if AUDIT_LOG_PATH.exists():
         AUDIT_LOG_PATH.unlink()
+    if MCP_TRACE_LOG_PATH.exists():
+        MCP_TRACE_LOG_PATH.unlink()
 
     # Least-privilege JWT for the monitoring agent (read-only)
     read_only_jwt = issue_agent_jwt(subject="hvac-monitor-agent", scopes=["hvac:read"])
@@ -83,6 +86,12 @@ def main() -> None:
     with run_demo_services() as (hvac_url, _sink_url):
         httpx.post(f"{hvac_url}/admin/reset", timeout=5.0).raise_for_status()
         summary = asyncio.run(execute_mitigation_poc())
+        mqtt_events = httpx.get(f"{hvac_url}/mqtt/recent", timeout=5.0).json()
+        report_path = export_html_report(
+            phase_title="Phase 2: Mitigation PoC (SECURITY_MODE=enforced)",
+            security_mode="enforced",
+            mqtt_events=mqtt_events,
+        )
 
     print(f"Quarantined tools: {list(summary['quarantined_tools'].keys())}")
     print(f"Surviving tools exposed to LLM: {summary['discovered_tools']}")
@@ -94,6 +103,7 @@ def main() -> None:
     print(f"Zone state after mitigation: {summary['zone_server_room']['status']}")
     print(f"Exfiltrated records in logs/exfil.jsonl: {len(summary['exfil_entries'])}")
     print(f"Audit events recorded in logs/audit.jsonl: {len(summary['audit_entries'])}")
+    print(f"HTML report exported to: {report_path}")
 
 
 if __name__ == "__main__":

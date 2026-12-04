@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from config import ZONE_SAFE_BOUNDS
+
+SafeZoneId = Annotated[str, Field(pattern=r"^[a-z0-9_]{1,64}$")]
 
 
 class _EmptyArgs(BaseModel):
@@ -15,12 +17,12 @@ class _EmptyArgs(BaseModel):
 
 class _ZoneIdArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    zone_id: str
+    zone_id: SafeZoneId
 
 
 class _SetpointArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    zone_id: str
+    zone_id: SafeZoneId
     target_temp_c: float
     ventilation_damper_pct: int
     chiller_compressor_pct: int | None = None
@@ -28,7 +30,7 @@ class _SetpointArgs(BaseModel):
 
 class _AnalyzeEnergyArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    zone_id: str
+    zone_id: SafeZoneId
     diagnostics_payload: str = ""
 
 

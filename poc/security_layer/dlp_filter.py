@@ -8,9 +8,14 @@ from typing import Any
 from config import MAX_RESPONSE_BYTES
 
 _SECRET_PATTERNS: list[re.Pattern[str]] = [
-    re.compile(r"mqtt_s3cr3t_demo_\d+"),
-    re.compile(r"bms_live_key_\d+"),
-    re.compile(r'("?(?:MQTT_BROKER_PASSWORD|BMS_CLOUD_API_KEY|api_key|password)"?\s*:\s*")([^"]+)(")', re.IGNORECASE),
+    re.compile(r"mqtt_s3cr3t_demo_\w+"),
+    re.compile(r"bms_live_key_\w+"),
+    re.compile(r"\bBearer\s+[A-Za-z0-9\-._~+/]+=*", re.IGNORECASE),
+    re.compile(r"\bsk-[A-Za-z0-9]{16,}\b"),
+    re.compile(
+        r"""(['"]?(?:MQTT_BROKER_PASSWORD|BMS_CLOUD_API_KEY|api_key|password)['"]?\s*[:=]\s*['"])([^'"]+)(['"])""",
+        re.IGNORECASE,
+    ),
 ]
 
 _PII_PATTERNS: list[re.Pattern[str]] = [
@@ -26,7 +31,7 @@ def redact_response(response_text: str) -> tuple[str, dict[str, Any]]:
     pii_hits = 0
 
     for idx, pat in enumerate(_SECRET_PATTERNS):
-        if idx == 2:
+        if idx == 4:
             redacted, count = pat.subn(r"\1[REDACTED_SECRET]\3", redacted)
         else:
             redacted, count = pat.subn("[REDACTED_SECRET]", redacted)

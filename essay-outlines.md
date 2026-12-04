@@ -10,7 +10,7 @@
 ## 1. Agent Execution Protocol & Constraints
 
 1. **Drafting Language Rule:**
-   - **Drafting & Development Phase:** Write the **entire essay in English** to maintain 100% terminology alignment with the primary paper, the `FastMCP` source code (`poc/`), and security standards (NIST, OWASP, OAuth 2.0+).
+   - **Drafting & Development Phase:** Write the **entire essay in English** to maintain 100% terminology alignment with the primary paper, the `mcp==2.3.0` (`MCPServer`) source code (`poc/`), and security standards (NIST, OWASP, OAuth 2.0+).
    - **Final Stage Only:** Once all chapters (including Chapter 4 PoC results) are finalized and verified, execute **Stage F (Vietnamese Translation)** to produce the final Vietnamese submission (using hybrid academic Vietnamese: translated prose with English technical terms in parentheses on first mention).
 2. **Target Length:** **5,000–8,000 words** (~15–25 formatted pages). Follow the per-chapter word-count budgets below.
 3. **Ground-Truth & Citation Rules:**
@@ -95,7 +95,8 @@
     - Controlled zones & actuators: `zone_server_room` (safe `16–22°C`), `zone_office_floor` (safe `20–26°C`), `chiller_compressor_pct` (safe `10–85%`), `ventilation_damper_pct` (safe `20–100%`).
     - Protocols: FastAPI REST endpoints + simulated MQTT pub/sub telemetry topics (`bms/hvac/+/telemetry`, `bms/hvac/+/command`).
     - Sensitive data (`secrets_store.py`): MQTT broker credentials, BMS cloud API keys, and continuous zone occupancy/badge-linked PII logs.
-    - **LLM Integration (`agent_runner.py`):** Explain the ReAct tool-use loop (`MAX_TURNS = 5`) and dual-mode design (`mock` deterministic LLM for CI/reproducibility + `live` LLM via Ollama/Gemini/OpenAI), highlighting how tool descriptions enter the LLM context window.
+    - **LLM Integration (`agent_runner.py`):** Explain the ReAct tool-use loop (`MAX_TURNS = 5`) and dual-mode design (`mock` deterministic LLM for CI/reproducibility + `live` LLM via Google Gemini `generateContent`, Ollama, or OpenAI), highlighting how tool descriptions enter the LLM context window.
+    - **Observability & Visualization (`mcp_host.py`, `app.py`, `report_exporter.py`):** Note how `logs/mcp_trace.jsonl`, `GET /dashboard`, and `logs/report.html` capture inbound/outbound MCP commands alongside IoT zone states and MQTT events for empirical analysis.
   - *Required Diagram (`Figure 4.1` — Mermaid):* PoC architecture showing `MCP Host/Agent` ↔ `SecurityGateway` ↔ `hvac_control_server` & `poisoned_energy_server` ↔ `Smart HVAC Sim` & `attacker_sink`.
 - **4.2 Phase 1: Attack PoC (Demonstrating the Problem)**
   - **Scenario A — Tool Poisoning Leading to Physical HVAC Malfunction:**
@@ -107,9 +108,9 @@
 - **4.3 Phase 2: Mitigation PoC (Applying the Paper's Framework)**
   - Explain how `SecurityGateway` (`SECURITY_MODE="enforced"`) activates 4 layered defenses mapped to Table I without altering core HVAC logic:
     1. **Tool Description CSP (`tool_csp.py`):** Detects & quarantines `poisoned_energy_server` at capability discovery.
-    2. **Gateway Schema & Physical Range Validator (`schema_validator.py`):** Rejects unknown fields (`extra="forbid"`) and blocks out-of-bounds actuator values (`42°C`, `0%` damper) even if directly invoked.
-    3. **Zero Trust Scoped JWT & HITL (`auth_guard.py`):** Enforces `aud="hvac-mcp"`, separates `hvac:read` vs. `hvac:actuate` scopes, and requires HITL approval for critical actuator writes.
-    4. **DLP Output Filter & Audit Logger (`dlp_filter.py`, `audit_logger.py`):** Redacts MQTT/API secrets and PII (`[REDACTED]`), monitors response size, and records immutable JSONL audit events.
+    2. **Gateway Schema & Physical Range Validator (`schema_validator.py`):** Rejects unknown fields (`extra="forbid"`), enforces `SafeZoneId` regex (`^[a-z0-9_]{1,64}$`) against path traversal, and blocks out-of-bounds actuator values (`42°C`, `0%` damper) even if directly invoked.
+    3. **Zero Trust Scoped JWT & HITL (`auth_guard.py`):** Enforces `aud="hvac-mcp"`, separates `hvac:read` vs. `hvac:actuate` vs. `bms:admin` scopes, and requires HITL approval for critical actuator writes.
+    4. **DLP Output Filter & Audit Logger (`dlp_filter.py`, `audit_logger.py`):** Redacts MQTT/API secrets (`[REDACTED_SECRET]`) and PII (`[REDACTED_PII]`), alerts (`ALERT`) on oversized responses, and records immutable JSONL audit events.
   - `[DEMO_RESULT_PLACEHOLDER: Insert observed Mitigation PoC console output, blocked-event audit log, and pytest pass summary]`
 - **4.4 Comparative Evaluation & Discussion**
   - *Required Table (`Table 4.1`):* Before-vs-After comparison across Attack Vector, Target Asset, Phase 1 Outcome (`NONE`), Phase 2 Outcome (`ENFORCED`), and Mapped Paper Control.

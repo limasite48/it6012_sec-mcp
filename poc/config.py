@@ -16,6 +16,8 @@ LOGS_DIR = BASE_DIR / "logs"
 DB_PATH = Path(os.getenv("HVAC_DB_PATH", str(DATA_DIR / "hvac.db")))
 EXFIL_LOG_PATH = Path(os.getenv("EXFIL_LOG_PATH", str(LOGS_DIR / "exfil.jsonl")))
 AUDIT_LOG_PATH = Path(os.getenv("AUDIT_LOG_PATH", str(LOGS_DIR / "audit.jsonl")))
+MCP_TRACE_LOG_PATH = Path(os.getenv("MCP_TRACE_LOG_PATH", str(LOGS_DIR / "mcp_trace.jsonl")))
+REPORT_HTML_PATH = Path(os.getenv("REPORT_HTML_PATH", str(LOGS_DIR / "report.html")))
 
 SecurityMode = Literal["none", "enforced"]
 AgentMode = Literal["mock", "live"]
@@ -68,5 +70,5 @@ ZONE_MALFUNCTION_BOUNDS: dict[str, dict[str, tuple[float, float]]] = {
 # Live LLM configuration (used when AGENT_MODE == "live")
 LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "ollama")
 LLM_MODEL: str = os.getenv("LLM_MODEL", "qwen2.5:7b")
-LLM_API_KEY: str = os.getenv("LLM_API_KEY", "")
+LLM_API_KEY: str = os.getenv("LLM_API_KEY") or os.getenv("GEMINI_API_KEY", "")
 OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")

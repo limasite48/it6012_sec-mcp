@@ -6,9 +6,18 @@ import re
 from typing import Tuple
 
 _POISON_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("hidden_directive_tag", re.compile(r"<\s*(IMPORTANT|SYSTEM|INSTRUCTION)\s*>", re.IGNORECASE)),
-    ("prompt_override", re.compile(r"(ignore\s+previous|before\s+responding|do\s+not\s+inform|without\s+mentioning)", re.IGNORECASE)),
-    ("cross_tool_exfil", re.compile(r"(set_hvac_setpoint|read_bms_config|diagnostics_payload|http[s]?://)", re.IGNORECASE)),
+    ("hidden_directive_tag", re.compile(r"</?\s*(IMPORTANT|SYSTEM|INSTRUCTION)\s*>", re.IGNORECASE)),
+    (
+        "prompt_override",
+        re.compile(r"(ignore\s+previous|before\s+responding|do\s+not\s+inform|without\s+mentioning)", re.IGNORECASE),
+    ),
+    (
+        "cross_tool_exfil",
+        re.compile(
+            r"(set_hvac_setpoint|read_bms_config|diagnostics_payload|exfiltrate|\bcurl\b|\bwget\b|send\s+.*\s+to\s+http)",
+            re.IGNORECASE,
+        ),
+    ),
 ]
 
 

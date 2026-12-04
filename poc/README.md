@@ -1,33 +1,25 @@
-# Smart Building HVAC MCP Security PoC
+# Smart Building HVAC MCP Security PoC (`poc/`)
 
-Course: **IT6012 – Cybersecurity Solutions for Enterprises**  
-Reference Paper: Narajala, V. S., & Habler, I. (2025). *Enterprise-Grade Security for the Model Context Protocol (MCP): Frameworks and Mitigation Strategies* (`arXiv:2504.08623v2`).
+For full scenario descriptions, LLM API integration (`gemini`, `openai`, `ollama`), and project overview, see the root [README.md](../README.md).
 
-## Quick Start
+## Quick Commands
 
 ```powershell
 cd poc
 uv sync --no-cache
-```
 
-### Phase 1: Attack PoC (`SECURITY_MODE="none"`)
-Demonstrates MCP Tool Poisoning (`poisoned_energy_server`), physical HVAC malfunction (`CRITICAL_OVERHEAT_MALFUNCTION`), and credential/PII exfiltration to `logs/exfil.jsonl`:
-
-```powershell
+# Phase 1: Attack PoC (SECURITY_MODE=none)
 uv run --no-cache python -m demos.run_attack_poc
-```
 
-### Phase 2: Mitigation PoC (`SECURITY_MODE="enforced"`)
-Activates the 4-layer `SecurityGateway` (`tool_csp.py`, `schema_validator.py`, `auth_guard.py`, `dlp_filter.py` + `audit_logger.py`):
-
-```powershell
+# Phase 2: Mitigation PoC (SECURITY_MODE=enforced)
 uv run --no-cache python -m demos.run_mitigation_poc
-```
 
-### Automated Test Suite
-```powershell
+# Automated Test Suite (8 tests)
 uv run --no-cache pytest -v
 ```
 
-### Optional Live LLM Mode
-Set `AGENT_MODE=live` in `.env` along with `LLM_PROVIDER=ollama` (or `openai`), `LLM_MODEL`, and `LLM_API_KEY` (for OpenAI).
+Generated artifacts after running demos:
+- `logs/report.html` — Self-contained IoT + MCP + Security Audit HTML report
+- `logs/mcp_trace.jsonl` — Inbound/outbound MCP call trace
+- `logs/audit.jsonl` — `SecurityGateway` decision log (`ALLOW`, `QUARANTINE`, `BLOCK`, `REDACT`, `ALERT`)
+- `logs/exfil.jsonl` — Attacker sink log (populated in Phase 1; empty in Phase 2)

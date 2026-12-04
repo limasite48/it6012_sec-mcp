@@ -142,10 +142,12 @@ class SecurityGateway:
             return response_text
 
         redacted, meta = redact_response(response_text)
-        if meta["secret_redactions"] > 0 or meta["pii_redactions"] > 0 or meta["oversized"]:
+        has_redactions = meta["secret_redactions"] > 0 or meta["pii_redactions"] > 0
+        if has_redactions or meta["oversized"]:
+            decision = "REDACT" if has_redactions else "ALERT"
             log_audit_event(
                 event_type="DLP_FILTER",
-                decision="REDACT",
+                decision=decision,
                 tool_name=tool_name,
                 details=meta,
             )
