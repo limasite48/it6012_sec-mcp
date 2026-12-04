@@ -1,0 +1,17 @@
+# Python & uv
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+.pytest_cache/
+.uv-cache/
+.env
+
+# PoC runtime data & logs
+poc/data/*.db
+poc/logs/*.jsonl
+
+# OS & Editor
+.DS_Store
+Thumbs.db

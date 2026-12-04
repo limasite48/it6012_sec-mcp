@@ -1,0 +1,26 @@
+[project]
+name = "it6012-hvac-mcp-poc"
+version = "0.1.0"
+description = "Smart Building HVAC MCP Security PoC (Attack PoC -> Mitigation PoC)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "httpx>=0.27.0",
+    "mcp>=1.2.0",
+    "pydantic>=2.9.0",
+    "pyjwt>=2.9.0",
+    "python-dotenv>=1.0.1",
+    "uvicorn>=0.32.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
