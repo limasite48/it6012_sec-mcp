@@ -5,10 +5,10 @@
 
 ---
 
-## 1. Current Repository Status (SDD Rebuild Transition)
+## 1. Current Repository Status (SDD Remaster — Starting `v0.0.4`)
 
-- **`master` (Active Branch):** Preparing for a clean-slate rebuild of the Smart Building HVAC MCP Proof-of-Concept using **Specification-Driven Development (SDD)** via `<spec-kit>` (`.specify/`).
-- **`archive/v0.0.2` / `v0.0.2-baseline` (Archived PoC):** The initial prompt-built `v0.0.2` PoC (`poc/`) has been archived without creating a separate repository. To inspect or run the `v0.0.2` implementation:
+- **`master` (Active Branch):** Cleaned of the `v0.0.2` `poc/` source tree (`5a52629`) and prepared for a clean-slate remaster (`v0.0.4+`) using **Specification-Driven Development (SDD)** via `<spec-kit>` (`.specify/`).
+- **`archive/v0.0.2` / `v0.0.2-baseline` (Archived PoC):** The initial prompt-built `v0.0.2` PoC (`poc/` at `9143c89`) has been archived without creating a separate repository (local `.env` backed up to gitignored `.env.v0.0.2.bak`). To inspect or run the `v0.0.2` implementation:
   ```powershell
   git checkout archive/v0.0.2
   # or: git checkout v0.0.2-baseline

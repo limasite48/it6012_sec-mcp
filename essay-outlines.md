@@ -88,7 +88,7 @@
 ---
 
 ### Chapter 4: Practical Demonstration — Smart Building HVAC MCP Attack & Mitigation PoC *(Target: 1,200–2,000 words)*
-> **Agent Instruction:** Implement [demo-develope-plan.md](./demo-develope-plan.md) first, execute both demos and `pytest`, then replace every `[DEMO_RESULT_PLACEHOLDER]` below with exact observed outputs.
+> **Agent Instruction:** Complete the `v0.0.4+` SDD remaster PoC under `.specify/` (using [demo-develope-plan.md](./demo-develope-plan.md) as the `v0.0.2` domain reference), execute both demos and `pytest`, then replace every `[DEMO_RESULT_PLACEHOLDER]` below with exact observed outputs.
 
 - **4.1 System Architecture & Simulation Environment**
   - Describe the simulated **Smart Building HVAC System Controller** (`poc/hvac_sim/`):
