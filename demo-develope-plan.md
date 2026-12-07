@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Historical Baseline (`v0.0.2`):** This document describes the initial `v0.0.2` PoC archived on branch `archive/v0.0.2` (tag `v0.0.2-baseline`). For the clean-slate SDD rebuild on `master`, `.specify/` is the active specification source of truth, while this file remains a domain & Chapter 4 reference for the Smart Building HVAC scenario.
+
 # Demo Source Code Development Plan: Smart Building HVAC MCP (Attack PoC → Mitigation PoC)
 
 > **Course:** IT6012 – Cybersecurity Solutions for Enterprises  
