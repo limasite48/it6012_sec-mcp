@@ -5,6 +5,9 @@ __pycache__/
 *.egg-info/
 .venv/
 .pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 .uv-cache/
 .env
 .env.*
@@ -15,6 +18,11 @@ poc/data/*.db
 poc/logs/*.jsonl
 poc/logs/*.html
 
+# Spec-Kit local state (complementing .specify/.gitignore)
+.specify/feature.json
+.specify/extensions/*/local-config.yml
+
 # OS & Editor
 .DS_Store
 Thumbs.db
+.vscode/
