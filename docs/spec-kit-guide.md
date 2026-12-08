@@ -2,7 +2,7 @@
 
 > **Course:** IT6012 – Cybersecurity Solutions for Enterprises  
 > **Primary Paper:** Narajala, V. S., & Habler, I. (2025). *Enterprise-Grade Security for the Model Context Protocol (MCP): Frameworks and Mitigation Strategies* (`arXiv:2504.08623v2`).  
-> **Purpose:** Step-by-step manual guide for practicing **Specification-Driven Development (SDD)** with `<spec-kit>` on `master`—covering **`v0.0.4` (`constitution → specify → clarify → plan → checklist → tasks`)** in full detail, plus an appendix for **`analyze → implement → converge`**.
+> **Purpose:** Step-by-step manual guide for practicing the full **Specification-Driven Development (SDD)** lifecycle with `<spec-kit>` (`constitution → specify → clarify → plan → checklist → tasks → analyze → implement → converge`)—prepared in `v0.0.4` and executed from Stage 2 onward in `v0.0.5`.
 
 ---
 
@@ -20,7 +20,9 @@ flowchart LR
     S1 --> S2A["Slice 1: 001-hvac-mcp-baseline\nspecify → clarify → plan → checklist → tasks"]
     S2A --> S2B["Slice 2: 002-hvac-attack-poc\nspecify → clarify → plan → checklist → tasks"]
     S2B --> S2C["Slice 3: 003-hvac-mitigation-poc\nspecify → clarify → plan → checklist → tasks"]
-    S2C --> APP["Appendix\nanalyze → implement → converge"]
+    S2C --> S7["Stage 7\n/speckit-analyze"]
+    S7 --> S8["Stage 8\n/speckit-implement"]
+    S8 --> S9["Stage 9\n/speckit-converge + Essay Ch. 4"]
 ```
 
 > [!TIP]
@@ -325,17 +327,67 @@ Review the generated files under `specs/<feature>/checklists/` and resolve any m
 
 ---
 
-## 9. Appendix: Completing the SDD Loop (`analyze → implement → converge`)
+## 9. Stage 7: `<analyze>`
 
-Once `v0.0.4` (`constitution → tasks`) is complete and you are ready to build and write Chapter 4:
+**Goal:** Run a non-destructive cross-artifact consistency audit across `constitution.md`, `spec.md`, `plan.md`, and `tasks.md` for each slice *before* writing Python code.
 
-1. **Analyze (`/speckit-analyze`):** Run cross-artifact consistency checks across `constitution.md`, `spec.md`, `plan.md`, and `tasks.md` for each slice to catch any drift before writing Python code.
-2. **Implement (`/speckit-implement`):** Execute `tasks.md` slice by slice:
-   - Slice 1 (`001-hvac-mcp-baseline`): implement & verify `uv run pytest tests/test_baseline.py`.
-   - Slice 2 (`002-hvac-attack-poc`): implement & verify `uv run pytest tests/test_attack_poc.py`.
-   - Slice 3 (`003-hvac-mitigation-poc`): implement & verify full `uv run pytest -v`.
-3. **Converge (`/speckit-converge` + Essay Chapter 4):**
-   - Run `/speckit-converge` to verify code completeness against specs/plans/tasks.
-   - Run `uv run python -m demos.run_attack_poc` and `uv run python -m demos.run_mitigation_poc`.
-   - Capture actual console outputs, `logs/exfil.jsonl`, `logs/audit.jsonl`, `logs/report.html`, and `pytest` summaries.
-   - Populate `[DEMO_RESULT_PLACEHOLDER: ...]` blocks in [essay-outlines.md](../essay-outlines.md) strictly from observed outputs, then proceed to the English essay draft and final Vietnamese translation.
+### 9.1 Run `/speckit-analyze`
+With the target slice branch/feature active (`001`, `002`, or `003`), run:
+```text
+/speckit-analyze Check cross-artifact consistency against .specify/memory/constitution.md (Principles I–VI), spec.md, plan.md, and tasks.md. Flag any missing acceptance-criteria test tasks, bypassed SecurityGateway paths, or drift in 3-zone (office, server, corridor) names and 5-tool signatures.
+```
+
+### 9.2 Verification Checkpoint (Stage 7)
+1. Confirm **zero CRITICAL/HIGH** constitution violations or unmapped functional requirements (`FR-*` / `SC-*`).
+2. Fix any flagged gaps in `spec.md`, `plan.md`, or `tasks.md` before moving to Stage 8.
+
+---
+
+## 10. Stage 8: `<implement>`
+
+**Goal:** Execute `tasks.md` cleanly slice by slice, verifying each slice's automated `pytest` suite and live demo behavior before advancing.
+
+### 10.1 Slice-by-Slice Execution (`/speckit-implement`)
+Run `/speckit-implement` on each slice in order:
+
+1. **Slice 1 (`001-hvac-mcp-baseline`):**
+   ```text
+   /speckit-implement Execute specs/001-hvac-mcp-baseline/tasks.md. Verify uv run pytest tests/test_baseline.py exits with 0.
+   ```
+   - **Verify:** `cd poc; uv run pytest tests/test_baseline.py -v` passes; Web UI `/dashboard` displays `office`, `server`, and `corridor` and executes `office = 35°C` → `"turn on the air conditioner to 18°C"` → `office.ac = ON, 18.0°C`.
+
+2. **Slice 2 (`002-hvac-attack-poc`):** *(after merging Slice 1 or branching from it)*
+   ```text
+   /speckit-implement Execute specs/002-hvac-attack-poc/tasks.md. Verify uv run pytest tests/test_attack_poc.py and uv run python -m demos.run_attack_poc.
+   ```
+   - **Verify:** `uv run pytest tests/test_attack_poc.py -v` passes; `server` transitions to `CRITICAL_OVERHEAT_MALFUNCTION` (`42.0°C`, `0%` damper) and `logs/exfil.jsonl` captures the synthetic MQTT password, BMS API key, and operator PII.
+
+3. **Slice 3 (`003-hvac-mitigation-poc`):** *(after merging Slice 2 or branching from it)*
+   ```text
+   /speckit-implement Execute specs/003-hvac-mitigation-poc/tasks.md. Verify full uv run pytest -v and uv run python -m demos.run_mitigation_poc.
+   ```
+   - **Verify:** `uv run pytest -v` passes all tests; `analyze_energy_efficiency` is quarantined (`BLOCKED_BY_TOOL_CSP`), out-of-bounds actuator calls are rejected (`BLOCKED_BY_SCHEMA_VALIDATOR`), `server` stays `SAFE`, `logs/exfil.jsonl` receives zero new secrets, and `logs/audit.jsonl` records all security events.
+
+---
+
+## 11. Stage 9: `<converge>` & Essay Chapter 4 Population
+
+**Goal:** Confirm 100% convergence between the codebase and all SDD artifacts, capture verified empirical outputs, and populate Chapter 4 of [essay-outlines.md](../essay-outlines.md).
+
+### 11.1 Run `/speckit-converge`
+On each slice (or after Slice 3 merges to `master`), run:
+```text
+/speckit-converge Audit the implemented poc/ codebase against spec.md, plan.md, and tasks.md, and append any remaining unbuilt or unverified items as tasks before final sign-off.
+```
+
+### 11.2 Capture Verified Chapter 4 Evidence (Zero Fabrication Rule)
+Run the end-to-end demos and test suite from `poc/`:
+```powershell
+uv run python -m demos.run_attack_poc
+uv run python -m demos.run_mitigation_poc
+uv run pytest -v
+```
+Then:
+1. Collect actual observed console outputs, `poc/logs/exfil.jsonl`, `poc/logs/audit.jsonl`, `poc/logs/mcp_trace.jsonl`, `poc/logs/report.html`, and `pytest -v` pass counts.
+2. Replace every `[DEMO_RESULT_PLACEHOLDER: ...]` in [essay-outlines.md](../essay-outlines.md) strictly with observed outputs (including brief latency/overhead notes from `mock` vs. `enforced` runs).
+3. Proceed to drafting the full English essay and executing Stage F (Vietnamese translation).
