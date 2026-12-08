@@ -5,6 +5,14 @@
 **Status**: Draft  
 **Input**: User description: "Feature 001-hvac-mcp-baseline: Single-Floor 3-Zone Building Management System (BMS) over MCP (Unsecured Baseline — SECURITY_MODE=\"none\"). Build a clean, zero-security baseline demonstrating a Smart Building BMS managed via the Model Context Protocol (MCP), with an explicit MCP Host / MCP Client / MCP Server architecture, a lightweight Web UI (plus CLI runner for automated tests), and a simulated single floor with three zones..."
 
+## Clarifications
+
+### Session 2026-12-08
+
+- Q: Which natural-language commands should the deterministic mock agent (`AGENT_MODE="mock"`) support? → A: Support deterministic keyword/pattern matching for all 5 BMS tools (`list_hvac_zones`, `read_hvac_telemetry`, `set_hvac_setpoint`, `set_zone_device`, `read_bms_config`).
+- Q: When should the BMS simulator emit an alert event on the `bms/hvac/alerts` topic? → A: Emit an alert when any zone temperature exceeds 30°C or CO2 exceeds 1000 ppm.
+- Q: How should the structured MCP trace log behave across multiple runs and in `/traces/recent`? → A: Append-only across runs; `/traces/recent` returns the latest N events (default 50, configurable).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Operator Controls HVAC Zone via Natural Language Prompt (Priority: P1)
@@ -69,15 +77,15 @@ A building operator or researcher inspects all three simulated zones (`office`, 
   - `server`: sensors (`temperature`, `humidity`, `CO2`); actuators (`ac`, `damper`, `light`).
   - `corridor`: sensors (`temperature`, `humidity`, `brightness`, `CO2`); actuators (`window`, `damper`, `light`).
 - **FR-002**: The BMS simulator MUST persist all zone sensor readings and actuator states in durable local storage across requests and restarts.
-- **FR-003**: The BMS simulator MUST emit simulated in-process pub/sub events for telemetry (`bms/hvac/+/telemetry`), actuator commands (`bms/hvac/+/command`), and system alerts (`bms/hvac/alerts`).
+- **FR-003**: The BMS simulator MUST emit simulated in-process pub/sub events for telemetry (`bms/hvac/+/telemetry`), actuator commands (`bms/hvac/+/command`), and threshold-based system alerts (`bms/hvac/alerts`, triggered whenever any zone temperature exceeds 30°C or CO2 exceeds 1000 ppm).
 - **FR-004**: The BMS simulator MUST store clearly marked synthetic demo BMS credentials/API keys and synthetic occupancy PII fixtures (no real credentials or personal data) and expose them via BMS configuration inspection.
 - **FR-005**: The BMS simulator MUST expose state-query and control endpoints as well as a live Web Dashboard (`/dashboard`) displaying all 3 zones, their current sensor/actuator states, an MCP prompt input box, and recent MCP trace events.
 - **FR-006**: The BMS MCP Server MUST expose exactly 5 legitimate tools over standard I/O transport: `list_hvac_zones`, `read_hvac_telemetry`, `set_hvac_setpoint` (controlling `ac` and `damper`, with a permissive extra parameter in the unsecured baseline), `set_zone_device` (controlling `light` and `window`), and `read_bms_config`.
-- **FR-007**: The MCP Client MUST connect to the BMS MCP Server, translate host tool discovery and tool calls into JSON-RPC 2.0 packets, and record every MCP protocol event to a structured trace log.
-- **FR-008**: The MCP Host MUST execute a bounded reasoning loop (`MAX_TURNS=5`) supporting `AGENT_MODE="mock"` (default deterministic mode for repeatable testing) and optional `AGENT_MODE="live"` (supporting external LLM providers).
+- **FR-007**: The MCP Client MUST connect to the BMS MCP Server, translate host tool discovery and tool calls into JSON-RPC 2.0 packets, and record every MCP protocol event to an append-only structured trace log across runs.
+- **FR-008**: The MCP Host MUST execute a bounded reasoning loop (`MAX_TURNS=5`) supporting `AGENT_MODE="mock"` (default deterministic mode with keyword/pattern matching across all 5 BMS tools: `list_hvac_zones`, `read_hvac_telemetry`, `set_hvac_setpoint`, `set_zone_device`, and `read_bms_config`) and optional `AGENT_MODE="live"` (supporting external LLM providers).
 - **FR-009**: All MCP Host tool discovery and tool invocation traffic MUST route through a pluggable Security Gateway configured in `SECURITY_MODE="none"`, which operates as a transparent pass-through in the baseline without blocking, schema hardening, or output redaction.
 - **FR-010**: The system MUST provide both the live Web Dashboard and a CLI runner so operators and automated test suites can execute natural-language prompts against the MCP Host/Client/Server pipeline.
-- **FR-011**: The system MUST expose recent MCP trace events via `/traces/recent` and render them in `/dashboard`.
+- **FR-011**: The system MUST expose recent MCP trace events via `/traces/recent` (returning the latest N events, default 50, configurable) and render them in `/dashboard`.
 
 ### Key Entities
 
