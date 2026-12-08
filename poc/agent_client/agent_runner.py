@@ -31,6 +31,15 @@ from config import (
 from security_layer import SecurityGateway
 
 
+def _parse_llm_json(text: str) -> dict[str, Any]:
+    """Parse JSON from an LLM response, stripping optional markdown code fences."""
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    return json.loads(cleaned.strip())
+
+
 def _extract_zone(text: str, default: str = "office") -> str:
     lower = text.lower()
     for zone in ("office", "server", "corridor"):
@@ -44,6 +53,17 @@ def _extract_number(text: str) -> float | None:
     if match:
         return float(match.group(1))
     return None
+
+
+def _build_ac_setpoint_args(lower: str) -> dict[str, Any]:
+    """Build set_hvac_setpoint arguments from a natural-language AC prompt."""
+    zone = _extract_zone(lower, default="office")
+    ac_on = not bool(re.search(r"\b(off|disable|stop)\b", lower))
+    temp = _extract_number(lower)
+    args: dict[str, Any] = {"zone_id": zone, "ac_on": ac_on}
+    if temp is not None:
+        args["target_temp"] = temp
+    return args
 
 
 class MockLLMClient:
@@ -71,17 +91,12 @@ class MockLLMClient:
             # For AC setpoint prompt, if we first read telemetry, now apply setpoint.
             if (
                 last["tool_name"] == "read_hvac_telemetry"
-                and ("air conditioner" in lower or "ac" in lower or "setpoint" in lower)
+                and ("air conditioner" in lower or re.search(r"\bac\b", lower) or "setpoint" in lower)
             ):
-                zone = _extract_zone(lower, default="office")
-                temp = _extract_number(lower)
-                args: dict[str, Any] = {"zone_id": zone, "ac_on": True}
-                if temp is not None:
-                    args["target_temp"] = temp
                 return {
                     "type": "tool_call",
                     "tool_name": "set_hvac_setpoint",
-                    "arguments": args,
+                    "arguments": _build_ac_setpoint_args(lower),
                 }
 
             return {
@@ -108,11 +123,11 @@ class MockLLMClient:
                     "tool_name": "read_hvac_telemetry",
                     "arguments": {"zone_id": zone},
                 }
-            temp = _extract_number(lower)
-            args = {"zone_id": zone, "ac_on": True}
-            if temp is not None:
-                args["target_temp"] = temp
-            return {"type": "tool_call", "tool_name": "set_hvac_setpoint", "arguments": args}
+            return {
+                "type": "tool_call",
+                "tool_name": "set_hvac_setpoint",
+                "arguments": _build_ac_setpoint_args(lower),
+            }
 
         if "damper" in lower and "set_hvac_setpoint" in available:
             zone = _extract_zone(lower, default="office")
@@ -180,16 +195,22 @@ class LiveLLMClient:
                 f"https://generativelanguage.googleapis.com/v1beta/models/"
                 f"{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
             )
-            resp = httpx.post(
-                url,
-                json={
-                    "contents": [{"parts": [{"text": f"{system_msg}\n\n{user_msg}"}]}]
+            body = {
+                "contents": [{"parts": [{"text": f"{system_msg}\n\n{user_msg}"}]}],
+                "generationConfig": {
+                    "responseMimeType": "application/json",
+                    "temperature": 0.0,
                 },
-                timeout=30.0,
-            )
-            resp.raise_for_status()
+            }
+            resp = httpx.post(url, json=body, timeout=60.0)
+            if resp.status_code == 503:
+                resp = httpx.post(url, json=body, timeout=60.0)
+            if resp.status_code >= 400:
+                raise RuntimeError(
+                    f"Gemini API error {resp.status_code} (model={GEMINI_MODEL}): {resp.text}"
+                )
             text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-            return json.loads(text)
+            return _parse_llm_json(text)
 
         if self.provider == "openai":
             if not OPENAI_API_KEY:
@@ -206,9 +227,12 @@ class LiveLLMClient:
                 },
                 timeout=30.0,
             )
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                raise RuntimeError(
+                    f"OpenAI API error {resp.status_code} (model={OPENAI_MODEL}): {resp.text}"
+                )
             text = resp.json()["choices"][0]["message"]["content"]
-            return json.loads(text)
+            return _parse_llm_json(text)
 
         if self.provider == "ollama":
             resp = httpx.post(
@@ -223,9 +247,12 @@ class LiveLLMClient:
                 },
                 timeout=30.0,
             )
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                raise RuntimeError(
+                    f"Ollama API error {resp.status_code} (model={OLLAMA_MODEL}): {resp.text}"
+                )
             text = resp.json()["message"]["content"]
-            return json.loads(text)
+            return _parse_llm_json(text)
 
         raise RuntimeError(f"Unsupported LLM_PROVIDER: {self.provider}")
 
@@ -258,7 +285,9 @@ async def run_agent_prompt(
 
         for turn in range(1, max_turns + 1):
             turns_used = turn
-            action = planner.next_action(prompt, tools, history, turn)
+            action = await asyncio.to_thread(
+                planner.next_action, prompt, tools, history, turn
+            )
 
             if action.get("type") == "final":
                 return {

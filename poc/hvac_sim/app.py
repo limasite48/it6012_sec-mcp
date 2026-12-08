@@ -167,9 +167,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   <script>
     async function refreshAll() {
       try {
-        const [healthRes, zonesRes, tracesRes, eventsRes] = await Promise.all([
+        const [healthRes, zonesRes, alertsRes, tracesRes, eventsRes] = await Promise.all([
           fetch('/health'),
           fetch('/zones'),
+          fetch('/alerts/config'),
           fetch('/traces/recent?limit=20'),
           fetch('/events/recent?limit=20')
         ]);
@@ -178,6 +179,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           `SECURITY_MODE=${health.security_mode} | AGENT_MODE=${health.agent_mode}`;
 
         const zonesData = await zonesRes.json();
+        const alertsCfg = await alertsRes.json();
         const grid = document.getElementById('zones-grid');
         grid.innerHTML = zonesData.zones.map(z => {
           const sensors = Object.entries(z.sensors)
@@ -186,9 +188,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           const actuators = Object.entries(z.actuators)
             .map(([k, v]) => `<div class="kv"><span>${k}</span><code>${JSON.stringify(v)}</code></div>`)
             .join('');
-          const hot = (z.sensors.temperature || 0) > 30;
+          const alertEnabled = alertsCfg.alerts[z.zone_id] !== false;
+          const hot = alertEnabled && (z.sensors.temperature || 0) > 30;
           return `<div class="card" style="${hot ? 'border-color: var(--alert);' : ''}">
-            <h2>${z.zone_id} ${hot ? '<span style="color:var(--alert);font-size:12px;">[TEMP ALERT]</span>' : ''}</h2>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+              <h2 style="margin:0;">${z.zone_id} ${hot ? '<span style="color:var(--alert);font-size:12px;">[TEMP ALERT]</span>' : ''}</h2>
+              <button type="button" onclick="toggleZoneAlert('${z.zone_id}', ${!alertEnabled})" style="padding:4px 8px;font-size:11px;background:${alertEnabled ? '#334155' : '#475569'};color:#f1f5f9;">
+                ${alertEnabled ? 'Disable Alert' : 'Enable Alert'}
+              </button>
+            </div>
             <div style="margin-bottom:8px;color:var(--muted);font-size:12px;">SENSORS</div>
             ${sensors}
             <div style="margin:10px 0 8px 0;color:var(--muted);font-size:12px;">ACTUATORS</div>
@@ -206,6 +214,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       }
     }
 
+    async function toggleZoneAlert(zoneId, enabled) {
+      await fetch(`/zones/${zoneId}/alerts`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({enabled})
+      });
+      await refreshAll();
+    }
+
     document.getElementById('prompt-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const input = document.getElementById('prompt-input');
@@ -213,13 +230,27 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       const prompt = input.value.trim();
       if (!prompt) return;
       out.textContent = 'Running MCP Host ReAct loop...';
-      const res = await fetch('/agent/prompt', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({prompt})
-      });
-      const data = await res.json();
-      out.textContent = JSON.stringify(data, null, 2);
+      try {
+        const res = await fetch('/agent/prompt', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({prompt})
+        });
+        const text = await res.text();
+        let data;
+        try {
+          data = JSON.parse(text);
+        } catch {
+          data = {error: text};
+        }
+        if (!res.ok) {
+          out.textContent = `Error (${res.status}): ${JSON.stringify(data, null, 2)}`;
+        } else {
+          out.textContent = JSON.stringify(data, null, 2);
+        }
+      } catch (err) {
+        out.textContent = `Request failed: ${err}`;
+      }
       await refreshAll();
     });
 
@@ -261,8 +292,11 @@ def create_app(
     app.state.db = bms_db
     app.state.bus = mqtt_bus
     app.state.trace_path = trace_path
+    app.state.alert_enabled = {"office": True, "server": True, "corridor": True}
 
     def _emit_threshold_alerts(zone: ZoneState) -> None:
+        if not app.state.alert_enabled.get(zone.zone_id, True):
+            return
         temp = zone.sensors.get("temperature")
         co2 = zone.sensors.get("co2")
         if temp is not None and temp > TEMP_ALERT_THRESHOLD_C:
@@ -429,6 +463,18 @@ def create_app(
         _emit_threshold_alerts(updated)
         return updated
 
+    @app.get("/alerts/config")
+    def get_alerts_config() -> dict[str, dict[str, bool]]:
+        return {"alerts": dict(app.state.alert_enabled)}
+
+    @app.post("/zones/{zone_id}/alerts")
+    def set_zone_alert_enabled(zone_id: str, req: dict[str, bool]) -> dict[str, Any]:
+        if bms_db.get_zone(zone_id) is None:
+            raise HTTPException(status_code=404, detail=f"Unknown zone_id: {zone_id}")
+        enabled = bool(req.get("enabled", True))
+        app.state.alert_enabled[zone_id] = enabled
+        return {"zone_id": zone_id, "enabled": enabled}
+
     @app.get("/config", response_model=BmsConfigResponse)
     def read_config() -> BmsConfigResponse:
         return get_bms_config()
@@ -441,12 +487,21 @@ def create_app(
     def recent_traces(limit: int = Query(default=TRACE_RECENT_LIMIT, ge=1, le=500)) -> dict[str, Any]:
         return {"traces": _read_recent_traces(trace_path, limit=limit)}
 
+    def _unwrap_exception(exc: BaseException) -> str:
+        if isinstance(exc, BaseExceptionGroup):
+            parts = [_unwrap_exception(sub) for sub in exc.exceptions]
+            return "; ".join(parts)
+        return f"{type(exc).__name__}: {exc}"
+
     @app.post("/agent/prompt", response_model=AgentPromptResponse)
     async def agent_prompt(req: AgentPromptRequest) -> AgentPromptResponse:
         from agent_client.agent_runner import run_agent_prompt
 
-        result = await run_agent_prompt(req.prompt, trace_path=trace_path)
-        return AgentPromptResponse(**result)
+        try:
+            result = await run_agent_prompt(req.prompt, trace_path=trace_path)
+            return AgentPromptResponse(**result)
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=_unwrap_exception(exc)) from exc
 
     @app.get("/dashboard", response_class=HTMLResponse)
     def dashboard() -> HTMLResponse:

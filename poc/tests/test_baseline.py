@@ -141,6 +141,18 @@ async def test_canonical_ac_scenario_and_security_gateway(bms_env):
     assert "authorize_tool_call" in stages
     assert "sanitize_tool_output" in stages
 
+    # Verify turning AC off via prompt ("turn off office ac")
+    off_res = await run_agent_prompt(
+        "turn off office ac",
+        bms_base_url=base_url,
+        trace_path=bms_env["trace_path"],
+        agent_mode="mock",
+    )
+    assert off_res["turns"] <= 5
+    office_after = db.get_zone("office")
+    assert office_after is not None
+    assert office_after.actuators["ac"]["on"] is False
+
 
 @pytest.mark.asyncio
 async def test_mcp_trace_jsonl_and_traces_recent(bms_env):
@@ -267,3 +279,19 @@ async def test_max_turns_bound(bms_env):
     )
     assert result["turns"] == 5
     assert "MAX_TURNS=5" in result["response"]
+
+
+def test_live_json_parser_and_alert_toggle(bms_env):
+    """Verify markdown-fenced JSON parsing for LiveLLMClient and per-zone alert toggle."""
+    from agent_client.agent_runner import _parse_llm_json
+
+    fenced = '```json\n{"type": "final", "response": "ok"}\n```'
+    assert _parse_llm_json(fenced) == {"type": "final", "response": "ok"}
+
+    base_url = bms_env["base_url"]
+    with httpx.Client(timeout=5.0, trust_env=False) as http:
+        r_off = http.post(f"{base_url}/zones/office/alerts", json={"enabled": False})
+        assert r_off.status_code == 200
+        assert r_off.json()["enabled"] is False
+        cfg = http.get(f"{base_url}/alerts/config").json()
+        assert cfg["alerts"]["office"] is False
