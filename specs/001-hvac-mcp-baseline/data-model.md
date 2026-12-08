@@ -13,6 +13,8 @@
 | `server` | `temperature` (°C), `humidity` (%), `co2` (ppm) *(no brightness)* | `ac` (`on`: bool, `target_temp`: float), `damper` (`position`: 0–100%), `light` (`on`: bool, `level`: 0–100%) | `20.0°C`, `40.0%`, `400.0 ppm` | `ac`: `{on: true, target_temp: 19.0}`, `damper`: `{position: 60}`, `light`: `{on: false, level: 0}` |
 | `corridor` | `temperature` (°C), `humidity` (%), `brightness` (lux), `co2` (ppm) | `window` (`open`: bool) *(no ac)*, `damper` (`position`: 0–100%), `light` (`on`: bool, `level`: 0–100%) | `23.0°C`, `48.0%`, `200.0 lux`, `420.0 ppm` | `window`: `{open: false}`, `damper`: `{position: 40}`, `light`: `{on: true, level: 60}` |
 
+*(Note: `co2` is the canonical lowercase JSON field key corresponding to `CO2` in `spec.md`.)*
+
 ### Per-Zone Physical Bounds (Configured in `poc/config.py`)
 *(Note: In `SECURITY_MODE="none"`, bounds are defined as reference metadata; enforcement occurs in `SECURITY_MODE="enforced"` in Slice 3.)*
 - `office`: `ac.target_temp` `[16.0, 30.0]` °C, `damper.position` `[0, 100]` %
