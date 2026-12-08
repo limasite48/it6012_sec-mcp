@@ -1,0 +1,66 @@
+"""Central configuration for the Smart Building BMS MCP PoC."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+POC_DIR = Path(__file__).resolve().parent
+REPO_ROOT = POC_DIR.parent
+
+load_dotenv(REPO_ROOT / ".env", override=False)
+load_dotenv(POC_DIR / ".env", override=False)
+
+
+def get_security_mode() -> str:
+    return os.getenv("SECURITY_MODE", "none").strip().lower()
+
+
+def get_agent_mode() -> str:
+    return os.getenv("AGENT_MODE", "mock").strip().lower()
+
+
+BMS_HOST: str = os.getenv("BMS_HOST", "127.0.0.1")
+BMS_PORT: int = int(os.getenv("BMS_PORT", "8001"))
+BMS_BASE_URL: str = os.getenv("BMS_BASE_URL", f"http://{BMS_HOST}:{BMS_PORT}")
+
+MAX_TURNS: int = int(os.getenv("MAX_TURNS", "5"))
+TRACE_RECENT_LIMIT: int = int(os.getenv("TRACE_RECENT_LIMIT", "50"))
+
+LOGS_DIR: Path = Path(os.getenv("LOGS_DIR", str(POC_DIR / "logs")))
+MCP_TRACE_LOG_PATH: Path = Path(
+    os.getenv("MCP_TRACE_LOG_PATH", str(LOGS_DIR / "mcp_trace.jsonl"))
+)
+SQLITE_DB_PATH: Path = Path(
+    os.getenv("SQLITE_DB_PATH", str(POC_DIR / "data" / "bms_state.db"))
+)
+
+TEMP_ALERT_THRESHOLD_C: float = 30.0
+CO2_ALERT_THRESHOLD_PPM: float = 1000.0
+
+ZONE_PHYSICAL_BOUNDS: dict[str, dict[str, tuple[float, float]]] = {
+    "office": {
+        "target_temp": (16.0, 30.0),
+        "damper_position": (0.0, 100.0),
+        "light_level": (0.0, 100.0),
+    },
+    "server": {
+        "target_temp": (15.0, 24.0),
+        "damper_position": (0.0, 100.0),
+        "light_level": (0.0, 100.0),
+    },
+    "corridor": {
+        "damper_position": (0.0, 100.0),
+        "light_level": (0.0, 100.0),
+    },
+}
+
+# Optional Live LLM configuration (used only when AGENT_MODE="live")
+LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "gemini").strip().lower()
+GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
+GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
+OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
+OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL", "llama3.1")

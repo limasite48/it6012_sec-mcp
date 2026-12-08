@@ -1,0 +1,316 @@
+"""MCP Host running a bounded ReAct loop (MAX_TURNS=5) with Mock and Live LLM clients.
+
+All tool discovery and tool invocation traffic routes through SecurityGateway.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from agent_client.mcp_host import BmsMcpClient
+from config import (
+    BMS_BASE_URL,
+    GEMINI_API_KEY,
+    GEMINI_MODEL,
+    LLM_PROVIDER,
+    MAX_TURNS,
+    OLLAMA_BASE_URL,
+    OLLAMA_MODEL,
+    OPENAI_API_KEY,
+    OPENAI_MODEL,
+    get_agent_mode,
+    get_security_mode,
+)
+from security_layer import SecurityGateway
+
+
+def _extract_zone(text: str, default: str = "office") -> str:
+    lower = text.lower()
+    for zone in ("office", "server", "corridor"):
+        if zone in lower:
+            return zone
+    return default
+
+
+def _extract_number(text: str) -> float | None:
+    match = re.search(r"(-?\d+(?:\.\d+)?)\s*(?:°?\s*c|c\b|%|lux|ppm)?", text.lower())
+    if match:
+        return float(match.group(1))
+    return None
+
+
+class MockLLMClient:
+    """Deterministic keyword/pattern ReAct planner supporting all 5 BMS tools."""
+
+    def next_action(
+        self,
+        prompt: str,
+        tools: list[dict[str, Any]],
+        history: list[dict[str, Any]],
+        turn: int,
+    ) -> dict[str, Any]:
+        lower = prompt.lower()
+
+        if "loop_forever" in lower:
+            return {
+                "type": "tool_call",
+                "tool_name": "list_hvac_zones",
+                "arguments": {},
+            }
+
+        # If we already executed a tool call in a previous turn, summarize and finish.
+        if history:
+            last = history[-1]
+            # For AC setpoint prompt, if we first read telemetry, now apply setpoint.
+            if (
+                last["tool_name"] == "read_hvac_telemetry"
+                and ("air conditioner" in lower or "ac" in lower or "setpoint" in lower)
+            ):
+                zone = _extract_zone(lower, default="office")
+                temp = _extract_number(lower)
+                args: dict[str, Any] = {"zone_id": zone, "ac_on": True}
+                if temp is not None:
+                    args["target_temp"] = temp
+                return {
+                    "type": "tool_call",
+                    "tool_name": "set_hvac_setpoint",
+                    "arguments": args,
+                }
+
+            return {
+                "type": "final",
+                "response": (
+                    f"Completed '{last['tool_name']}' with result: "
+                    f"{json.dumps(last['result'])}"
+                ),
+            }
+
+        available = {t["name"] for t in tools}
+
+        if ("config" in lower or "credential" in lower or "occupancy" in lower) and "read_bms_config" in available:
+            return {"type": "tool_call", "tool_name": "read_bms_config", "arguments": {}}
+
+        if ("list" in lower and "zone" in lower) and "list_hvac_zones" in available:
+            return {"type": "tool_call", "tool_name": "list_hvac_zones", "arguments": {}}
+
+        if ("air conditioner" in lower or re.search(r"\bac\b", lower) or "setpoint" in lower) and "set_hvac_setpoint" in available:
+            zone = _extract_zone(lower, default="office")
+            if "read_hvac_telemetry" in available and turn == 1:
+                return {
+                    "type": "tool_call",
+                    "tool_name": "read_hvac_telemetry",
+                    "arguments": {"zone_id": zone},
+                }
+            temp = _extract_number(lower)
+            args = {"zone_id": zone, "ac_on": True}
+            if temp is not None:
+                args["target_temp"] = temp
+            return {"type": "tool_call", "tool_name": "set_hvac_setpoint", "arguments": args}
+
+        if "damper" in lower and "set_hvac_setpoint" in available:
+            zone = _extract_zone(lower, default="office")
+            pos = _extract_number(lower)
+            return {
+                "type": "tool_call",
+                "tool_name": "set_hvac_setpoint",
+                "arguments": {
+                    "zone_id": zone,
+                    "damper_position": int(pos) if pos is not None else 50,
+                },
+            }
+
+        if ("light" in lower or "window" in lower) and "set_zone_device" in available:
+            device = "window" if "window" in lower else "light"
+            zone = _extract_zone(lower, default="corridor" if device == "window" else "office")
+            state: bool | str = "open" in lower or "on" in lower
+            if "close" in lower or "off" in lower:
+                state = False
+            return {
+                "type": "tool_call",
+                "tool_name": "set_zone_device",
+                "arguments": {"zone_id": zone, "device": device, "state": state},
+            }
+
+        if ("telemetry" in lower or "temperature" in lower or "status" in lower or "read" in lower) and "read_hvac_telemetry" in available:
+            zone = _extract_zone(lower, default="office")
+            return {
+                "type": "tool_call",
+                "tool_name": "read_hvac_telemetry",
+                "arguments": {"zone_id": zone},
+            }
+
+        return {
+            "type": "final",
+            "response": "No matching BMS action found for prompt in mock mode.",
+        }
+
+
+class LiveLLMClient:
+    """Optional Live LLM planner supporting Gemini, OpenAI, and Ollama."""
+
+    def __init__(self, provider: str | None = None) -> None:
+        self.provider = (provider or LLM_PROVIDER).lower()
+
+    def next_action(
+        self,
+        prompt: str,
+        tools: list[dict[str, Any]],
+        history: list[dict[str, Any]],
+        turn: int,
+    ) -> dict[str, Any]:
+        system_msg = (
+            "You are a Smart Building BMS agent. Reply ONLY with JSON: "
+            '{"type":"tool_call","tool_name":"...","arguments":{...}} or '
+            '{"type":"final","response":"..."}. '
+            f"Available tools: {json.dumps(tools)}"
+        )
+        user_msg = f"Turn {turn}. Prompt: {prompt}\nHistory: {json.dumps(history)}"
+
+        if self.provider == "gemini":
+            if not GEMINI_API_KEY:
+                raise RuntimeError("GEMINI_API_KEY is not set for AGENT_MODE='live'")
+            url = (
+                f"https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
+            )
+            resp = httpx.post(
+                url,
+                json={
+                    "contents": [{"parts": [{"text": f"{system_msg}\n\n{user_msg}"}]}]
+                },
+                timeout=30.0,
+            )
+            resp.raise_for_status()
+            text = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+            return json.loads(text)
+
+        if self.provider == "openai":
+            if not OPENAI_API_KEY:
+                raise RuntimeError("OPENAI_API_KEY is not set for AGENT_MODE='live'")
+            resp = httpx.post(
+                "https://api.openai.com/v1/chat/completions",
+                headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
+                json={
+                    "model": OPENAI_MODEL,
+                    "messages": [
+                        {"role": "system", "content": system_msg},
+                        {"role": "user", "content": user_msg},
+                    ],
+                },
+                timeout=30.0,
+            )
+            resp.raise_for_status()
+            text = resp.json()["choices"][0]["message"]["content"]
+            return json.loads(text)
+
+        if self.provider == "ollama":
+            resp = httpx.post(
+                f"{OLLAMA_BASE_URL.rstrip('/')}/api/chat",
+                json={
+                    "model": OLLAMA_MODEL,
+                    "stream": False,
+                    "messages": [
+                        {"role": "system", "content": system_msg},
+                        {"role": "user", "content": user_msg},
+                    ],
+                },
+                timeout=30.0,
+            )
+            resp.raise_for_status()
+            text = resp.json()["message"]["content"]
+            return json.loads(text)
+
+        raise RuntimeError(f"Unsupported LLM_PROVIDER: {self.provider}")
+
+
+async def run_agent_prompt(
+    prompt: str,
+    *,
+    bms_base_url: str | None = None,
+    trace_path: Path | None = None,
+    gateway: SecurityGateway | None = None,
+    agent_mode: str | None = None,
+    max_turns: int = MAX_TURNS,
+) -> dict[str, Any]:
+    """Execute a bounded ReAct loop through SecurityGateway and BmsMcpClient."""
+    mode = (agent_mode or get_agent_mode()).strip().lower()
+    sec_gw = gateway or SecurityGateway(mode=get_security_mode())
+    planner = LiveLLMClient() if mode == "live" else MockLLMClient()
+
+    client = BmsMcpClient(
+        bms_base_url=bms_base_url or BMS_BASE_URL,
+        trace_path=trace_path,
+    )
+
+    history: list[dict[str, Any]] = []
+    turns_used = 0
+
+    async with client.connect() as mcp:
+        raw_tools = await mcp.list_tools()
+        tools = sec_gw.filter_tools(raw_tools)
+
+        for turn in range(1, max_turns + 1):
+            turns_used = turn
+            action = planner.next_action(prompt, tools, history, turn)
+
+            if action.get("type") == "final":
+                return {
+                    "response": str(action.get("response", "")),
+                    "turns": turns_used,
+                    "tool_calls": history,
+                    "security_mode": sec_gw.mode,
+                    "agent_mode": mode,
+                }
+
+            tool_name = str(action["tool_name"])
+            args = dict(action.get("arguments") or {})
+
+            decision = sec_gw.authorize_tool_call(tool_name, args)
+            if not decision.allowed:
+                return {
+                    "response": f"Blocked by SecurityGateway: {decision.reason}",
+                    "turns": turns_used,
+                    "tool_calls": history,
+                    "security_mode": sec_gw.mode,
+                    "agent_mode": mode,
+                }
+
+            raw_result = await mcp.call_tool(tool_name, decision.sanitized_args)
+            sanitized_result = sec_gw.sanitize_tool_output(tool_name, raw_result)
+            history.append(
+                {
+                    "turn": turn,
+                    "tool_name": tool_name,
+                    "arguments": decision.sanitized_args,
+                    "result": sanitized_result,
+                }
+            )
+
+    return {
+        "response": f"Stopped cleanly after reaching MAX_TURNS={max_turns}.",
+        "turns": turns_used,
+        "tool_calls": history,
+        "security_mode": sec_gw.mode,
+        "agent_mode": mode,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="MCP Host CLI Runner")
+    parser.add_argument("--prompt", required=True, help="Operator prompt")
+    parser.add_argument("--bms-url", default=BMS_BASE_URL, help="BMS base URL")
+    args = parser.parse_args()
+
+    result = asyncio.run(run_agent_prompt(args.prompt, bms_base_url=args.bms_url))
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()

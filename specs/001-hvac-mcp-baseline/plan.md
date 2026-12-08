@@ -92,3 +92,18 @@ poc/
 ## Complexity Tracking
 
 No constitution violations or unjustified complexity deviations.
+
+## Paper-to-PoC Traceability (`arXiv:2504.08623v2` & `essay-outlines.md`)
+
+| `001-hvac-mcp-baseline` Component | Narajala & Habler (2025) Mapping | `essay-outlines.md` Chapter 4 Role |
+|-----------------------------------|----------------------------------|------------------------------------|
+| `poc/agent_client/agent_runner.py` (MCP Host) | Section II (MCP Host / Agent ReAct loop) | §4.1 PoC Architecture (`Figure 4.1`) |
+| `poc/agent_client/mcp_host.py` (MCP Client) | Section II (MCP Client JSON-RPC 2.0 over stdio) + Table I (Audit/Traceability) | §4.1 Observability (`logs/mcp_trace.jsonl`) |
+| `poc/security_layer/__init__.py` (`SecurityGateway`) | Section IV / Table I (Pluggable Security Gateway; `"none"` baseline vs. `"enforced"` Slice 3) | §4.1 & §4.4 (`SECURITY_MODE="none"` baseline) |
+| `poc/mcp_servers/hvac_control_server.py` (`MCPServer`) | Section II & Section III (MCP Server tool exposure; permissive baseline schema before Slice 3 `SafeZoneId` / `extra="forbid"`) | §4.1 & §4.2 baseline legitimate tool surface |
+| `poc/hvac_sim/` (`app.py`, `db.py`, `mqtt_bus.py`, `secrets_store.py`) | Section II–III (Downstream OT/BMS target, synthetic secrets/PII assets) | §4.1 Smart HVAC Sim (`GET /dashboard`, `GET /traces/recent`) |
+
+**Reproducible Chapter 4 Baseline Evidence**:
+- `uv run pytest tests/test_baseline.py -v` (`AGENT_MODE="mock"`, `SECURITY_MODE="none"`, exit code `0`)
+- `logs/mcp_trace.jsonl` (append-only JSON-RPC 2.0 tool discovery & invocation records)
+
