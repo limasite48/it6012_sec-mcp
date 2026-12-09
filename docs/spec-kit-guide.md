@@ -350,13 +350,14 @@ With the target slice branch/feature active (`001`, `002`, or `003`), run:
 ### 10.1 Slice-by-Slice Execution (`/speckit-implement`)
 Run `/speckit-implement` on each slice in order:
 
-1. **Slice 1 (`001-hvac-mcp-baseline`):**
+1. **Slice 1 (`001-hvac-mcp-baseline`) — *(Completed in `v0.0.5`, 7/7 `pytest` passing)*:**
    ```text
    /speckit-implement Execute specs/001-hvac-mcp-baseline/tasks.md. Verify uv run pytest tests/test_baseline.py exits with 0.
    ```
-   - **Verify:** `cd poc; uv run pytest tests/test_baseline.py -v` passes; Web UI `/dashboard` displays `office`, `server`, and `corridor` and executes `office = 35°C` → `"turn on the air conditioner to 18°C"` → `office.ac = ON, 18.0°C`.
+   - **Verify:** `cd poc; uv run --cache-dir .uv-cache --no-sync pytest tests/test_baseline.py -v` passes (**7 passed**); Web UI `/dashboard` displays `office`, `server`, and `corridor` (with per-room `[TEMP ALERT]` toggle) and executes `office = 35°C` → `"turn on the air conditioner to 18°C"` → `office.ac = ON, 18.0°C`.
+   - **Live AI API Note (`AGENT_MODE=live`):** Use `GEMINI_MODEL=gemini-3.5-flash-lite` in `poc/.env` (default in `poc/config.py`).
 
-2. **Slice 2 (`002-hvac-attack-poc`):** *(after merging Slice 1 or branching from it)*
+2. **Slice 2 (`002-hvac-attack-poc`) — *(Next in `v0.0.6`, after merging Slice 1 or branching from it)*:**
    ```text
    /speckit-implement Execute specs/002-hvac-attack-poc/tasks.md. Verify uv run pytest tests/test_attack_poc.py and uv run python -m demos.run_attack_poc.
    ```

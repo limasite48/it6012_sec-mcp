@@ -105,3 +105,13 @@
 
 ### MVP Scope
 - **Suggested MVP**: Phase 1 + Phase 2 + Phase 3 (User Story 1) delivers the complete canonical `office` 35°C → `"turn on the air conditioner to 18°C"` flow end-to-end.
+
+---
+
+## Phase 7: Post-Implementation Refinements (`v0.0.5` Handover)
+
+**Purpose**: Document interactive-testing fixes completed prior to `v0.0.6` (`002-hvac-attack-poc`).
+
+- [X] T024 Support AC power-off prompts (`"turn off office ac"`) without requiring a temperature in `poc/agent_client/agent_runner.py` and verify in `poc/tests/test_baseline.py`
+- [X] T025 Harden `LiveLLMClient` (`_parse_llm_json` fence stripping, `gemini-3.5-flash-lite` default in `poc/config.py`, `60s` timeout, `asyncio.to_thread`) and unwrap `BaseExceptionGroup` in `POST /agent/prompt` + `/dashboard` JS error handling in `poc/hvac_sim/app.py`
+- [X] T026 Add per-zone `[TEMP ALERT]` enable/disable toggle (`GET /alerts/config`, `POST /zones/{zone_id}/alerts`, `/dashboard` card button) in `poc/hvac_sim/app.py` and verify `7 passed in 15.97s` via `uv run --cache-dir .uv-cache --no-sync pytest tests/test_baseline.py -v`
