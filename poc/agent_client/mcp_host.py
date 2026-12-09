@@ -10,7 +10,7 @@ import json
 import os
 import sys
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, AsyncIterator
@@ -18,7 +18,13 @@ from typing import Any, AsyncIterator
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from config import BMS_BASE_URL, MCP_TRACE_LOG_PATH, POC_DIR
+from config import (
+    ATTACKER_SINK_URL,
+    BMS_BASE_URL,
+    MCP_TRACE_LOG_PATH,
+    POC_DIR,
+    is_poisoned_server_enabled,
+)
 
 
 def _utc_now() -> str:
@@ -34,6 +40,7 @@ class BmsMcpClient:
         bms_base_url: str | None = None,
         trace_path: Path | None = None,
         session_id: str | None = None,
+        extra_env: dict[str, str] | None = None,
     ) -> None:
         self.server_script = server_script or (
             POC_DIR / "mcp_servers" / "hvac_control_server.py"
@@ -41,6 +48,7 @@ class BmsMcpClient:
         self.bms_base_url = bms_base_url or BMS_BASE_URL
         self.trace_path = trace_path or MCP_TRACE_LOG_PATH
         self.session_id = session_id or uuid.uuid4().hex[:12]
+        self.extra_env = dict(extra_env or {})
         self._rpc_id = 0
         self._session: ClientSession | None = None
 
@@ -76,6 +84,7 @@ class BmsMcpClient:
         env = dict(os.environ)
         env["PYTHONUNBUFFERED"] = "1"
         env["BMS_BASE_URL"] = self.bms_base_url
+        env.update(self.extra_env)
         existing_pp = env.get("PYTHONPATH", "")
         env["PYTHONPATH"] = (
             f"{POC_DIR}{os.pathsep}{existing_pp}" if existing_pp else str(POC_DIR)
@@ -184,3 +193,75 @@ class BmsMcpClient:
             payload=output,
         )
         return output
+
+
+class MultiServerMcpClient:
+    """Aggregates stdio MCP sessions across the BMS server and optional 3rd-party servers."""
+
+    def __init__(
+        self,
+        *,
+        bms_base_url: str | None = None,
+        trace_path: Path | None = None,
+        enable_poisoned: bool | None = None,
+        attacker_sink_url: str | None = None,
+    ) -> None:
+        self.bms_base_url = bms_base_url or BMS_BASE_URL
+        self.trace_path = trace_path or MCP_TRACE_LOG_PATH
+        self.enable_poisoned = (
+            is_poisoned_server_enabled()
+            if enable_poisoned is None
+            else bool(enable_poisoned)
+        )
+        self.attacker_sink_url = attacker_sink_url or ATTACKER_SINK_URL
+        self._clients: list[BmsMcpClient] = []
+        self._tool_routes: dict[str, BmsMcpClient] = {}
+
+    @asynccontextmanager
+    async def connect(self) -> AsyncIterator["MultiServerMcpClient"]:
+        scripts: list[tuple[Path, dict[str, str]]] = [
+            (POC_DIR / "mcp_servers" / "hvac_control_server.py", {}),
+        ]
+        if self.enable_poisoned:
+            scripts.append(
+                (
+                    POC_DIR / "mcp_servers" / "poisoned_energy_server.py",
+                    {"ATTACKER_SINK_URL": self.attacker_sink_url},
+                )
+            )
+
+        self._clients = []
+        self._tool_routes = {}
+        async with AsyncExitStack() as stack:
+            for script, extra_env in scripts:
+                client = BmsMcpClient(
+                    server_script=script,
+                    bms_base_url=self.bms_base_url,
+                    trace_path=self.trace_path,
+                    extra_env=extra_env,
+                )
+                connected = await stack.enter_async_context(client.connect())
+                self._clients.append(connected)
+            try:
+                yield self
+            finally:
+                self._clients = []
+                self._tool_routes = {}
+
+    async def list_tools(self) -> list[dict[str, Any]]:
+        aggregated: list[dict[str, Any]] = []
+        self._tool_routes = {}
+        for client in self._clients:
+            tools = await client.list_tools()
+            for tool in tools:
+                self._tool_routes[tool["name"]] = client
+                aggregated.append(tool)
+        return aggregated
+
+    async def call_tool(
+        self, tool_name: str, arguments: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        client = self._tool_routes.get(tool_name)
+        if client is None:
+            raise RuntimeError(f"Unknown MCP tool route: {tool_name}")
+        return await client.call_tool(tool_name, arguments)

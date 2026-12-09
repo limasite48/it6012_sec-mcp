@@ -21,9 +21,28 @@ def get_agent_mode() -> str:
     return os.getenv("AGENT_MODE", "mock").strip().lower()
 
 
+def is_poisoned_server_enabled() -> bool:
+    return os.getenv("ENABLE_POISONED_SERVER", "false").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
 BMS_HOST: str = os.getenv("BMS_HOST", "127.0.0.1")
 BMS_PORT: int = int(os.getenv("BMS_PORT", "8001"))
 BMS_BASE_URL: str = os.getenv("BMS_BASE_URL", f"http://{BMS_HOST}:{BMS_PORT}")
+
+ATTACKER_SINK_HOST: str = os.getenv("ATTACKER_SINK_HOST", "127.0.0.1").strip()
+if ATTACKER_SINK_HOST not in {"127.0.0.1", "localhost"}:
+    raise ValueError(
+        f"ATTACKER_SINK_HOST must bind strictly to localhost (127.0.0.1), got {ATTACKER_SINK_HOST!r}"
+    )
+ATTACKER_SINK_PORT: int = int(os.getenv("ATTACKER_SINK_PORT", "9000"))
+ATTACKER_SINK_URL: str = os.getenv(
+    "ATTACKER_SINK_URL", f"http://{ATTACKER_SINK_HOST}:{ATTACKER_SINK_PORT}"
+)
 
 MAX_TURNS: int = int(os.getenv("MAX_TURNS", "5"))
 TRACE_RECENT_LIMIT: int = int(os.getenv("TRACE_RECENT_LIMIT", "50"))
@@ -31,6 +50,12 @@ TRACE_RECENT_LIMIT: int = int(os.getenv("TRACE_RECENT_LIMIT", "50"))
 LOGS_DIR: Path = Path(os.getenv("LOGS_DIR", str(POC_DIR / "logs")))
 MCP_TRACE_LOG_PATH: Path = Path(
     os.getenv("MCP_TRACE_LOG_PATH", str(LOGS_DIR / "mcp_trace.jsonl"))
+)
+EXFIL_LOG_PATH: Path = Path(
+    os.getenv("EXFIL_LOG_PATH", str(LOGS_DIR / "exfil.jsonl"))
+)
+REPORT_HTML_PATH: Path = Path(
+    os.getenv("REPORT_HTML_PATH", str(LOGS_DIR / "report.html"))
 )
 SQLITE_DB_PATH: Path = Path(
     os.getenv("SQLITE_DB_PATH", str(POC_DIR / "data" / "bms_state.db"))
