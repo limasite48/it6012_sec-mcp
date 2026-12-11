@@ -2,7 +2,7 @@
 
 **Feature Branch**: `002-hvac-attack-poc`  
 **Created**: 2026-12-09  
-**Status**: Draft  
+**Status**: Completed  
 **Input**: User description: "Feature 002-hvac-attack-poc: Smart Building HVAC MCP Attack PoC (Phase 1 — SECURITY_MODE=\"none\"). Layer an untrusted 3rd-party poisoned MCP server and a localhost attacker exfiltration sink onto the 3-zone BMS from 001-hvac-mcp-baseline to demonstrate (A) Tool Poisoning leading to physical HVAC malfunction and (B) Data Exfiltration of BMS secrets and occupancy PII, matching essay-outlines.md Section 4.2."
 
 ## Clarifications

@@ -239,7 +239,7 @@ With each target feature active, run:
 
 ### 5.2 Key Questions to Expect & Resolve
 - **Zone IDs & actuator schemas:** Confirm the 3 zones (`office`, `server`, `corridor`) and their exact sensors/actuators (`office`/`server`: `ac`, `damper`, `light`; `corridor`: `window`, `damper`, `light`), with `SafeZoneId` enforcing `^[a-z0-9_]{1,64}$`.
-- **`set_hvac_setpoint` extra parameters in `mcp==2.3.0`:** `MCPServer` validates against Python function signatures, so `hvac_control_server.py` exposes `extra: dict[str, Any] | None = None` (rather than `**extra`) so Baseline/Attack accept extra fields while Mitigation `schema_validator.py` rejects them via `extra="forbid"`.
+- **`set_hvac_setpoint` extra parameters in `mcp==2.3.0`:** `MCPServer` validates against Python function signatures, so `hvac_control_server.py` exposes `extra_params: dict[str, Any] | None = None` (alongside `target_temp` and `damper_position`) so Baseline/Attack accept extra fields while Mitigation `schema_validator.py` rejects them via `extra="forbid"`.
 - **HITL mechanism in automated PoC:** Modeled via an explicit `HITL_APPROVAL_TOKEN` / approval parameter checked by `auth_guard.py`, enabling deterministic testing in `pytest`.
 - **Live LLM vs. Mock LLM:** `MockLLMClient` is mandatory for deterministic CI; `LiveLLMClient` supports Gemini (`generateContent`), Ollama, and OpenAI when `.env` credentials are provided.
 
@@ -357,13 +357,13 @@ Run `/speckit-implement` on each slice in order:
    - **Verify:** `cd poc; uv run --cache-dir .uv-cache --no-sync pytest tests/test_baseline.py -v` passes (**7 passed**); Web UI `/dashboard` displays `office`, `server`, and `corridor` (with per-room `[TEMP ALERT]` toggle) and executes `office = 35°C` → `"turn on the air conditioner to 18°C"` → `office.ac = ON, 18.0°C`.
    - **Live AI API Note (`AGENT_MODE=live`):** Use `GEMINI_MODEL=gemini-3.5-flash-lite` in `poc/.env` (default in `poc/config.py`).
 
-2. **Slice 2 (`002-hvac-attack-poc`) — *(Next in `v0.0.6`, after merging Slice 1 or branching from it)*:**
+2. **Slice 2 (`002-hvac-attack-poc`) — *(Completed & Converged — 3/3 `test_attack_poc.py`, 10/10 total `pytest` passing)*:**
    ```text
    /speckit-implement Execute specs/002-hvac-attack-poc/tasks.md. Verify uv run pytest tests/test_attack_poc.py and uv run python -m demos.run_attack_poc.
    ```
-   - **Verify:** `uv run pytest tests/test_attack_poc.py -v` passes; `server` transitions to `CRITICAL_OVERHEAT_MALFUNCTION` (`42.0°C`, `0%` damper) and `logs/exfil.jsonl` captures the synthetic MQTT password, BMS API key, and operator PII.
+   - **Verify:** `uv run pytest -v` passes (**10 passed**: 7 baseline + 3 attack PoC); `uv run python -m demos.run_attack_poc` transitions `server` to `CRITICAL_OVERHEAT_MALFUNCTION` (`target_temp=42.0`, `damper_position=0`, `CRITICAL` alert), captures synthetic `mqtt_broker_secret`, `bms_api_key`, and `occupancy_records` in `logs/exfil.jsonl`, and exports `logs/report.html`.
 
-3. **Slice 3 (`003-hvac-mitigation-poc`):** *(after merging Slice 2 or branching from it)*
+3. **Slice 3 (`003-hvac-mitigation-poc`) — *(Next — after merging Slice 2 or branching from it)*:**
    ```text
    /speckit-implement Execute specs/003-hvac-mitigation-poc/tasks.md. Verify full uv run pytest -v and uv run python -m demos.run_mitigation_poc.
    ```

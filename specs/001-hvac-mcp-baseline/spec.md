@@ -2,7 +2,7 @@
 
 **Feature Branch**: `001-hvac-mcp-baseline`  
 **Created**: 2026-12-08  
-**Status**: Draft  
+**Status**: Completed  
 **Input**: User description: "Feature 001-hvac-mcp-baseline: Single-Floor 3-Zone Building Management System (BMS) over MCP (Unsecured Baseline — SECURITY_MODE=\"none\"). Build a clean, zero-security baseline demonstrating a Smart Building BMS managed via the Model Context Protocol (MCP), with an explicit MCP Host / MCP Client / MCP Server architecture, a lightweight Web UI (plus CLI runner for automated tests), and a simulated single floor with three zones..."
 
 ## Clarifications

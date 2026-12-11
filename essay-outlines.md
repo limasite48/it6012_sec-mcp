@@ -90,22 +90,22 @@
 ### Chapter 4: Practical Demonstration — Smart Building HVAC MCP Attack & Mitigation PoC *(Target: 1,200–2,000 words)*
 > **Agent Instruction:** Complete the `v0.0.4+` SDD remaster PoC under `.specify/` (using [demo-develope-plan.md](./demo-develope-plan.md) as the `v0.0.2` domain reference), execute both demos and `pytest`, then replace every `[DEMO_RESULT_PLACEHOLDER]` below with exact observed outputs.
 
-- **4.1 System Architecture & Simulation Environment**
-  - Describe the simulated **Smart Building HVAC System Controller** (`poc/hvac_sim/`):
-    - Controlled zones & actuators: `zone_server_room` (safe `16–22°C`), `zone_office_floor` (safe `20–26°C`), `chiller_compressor_pct` (safe `10–85%`), `ventilation_damper_pct` (safe `20–100%`).
-    - Protocols: FastAPI REST endpoints + simulated MQTT pub/sub telemetry topics (`bms/hvac/+/telemetry`, `bms/hvac/+/command`).
-    - Sensitive data (`secrets_store.py`): MQTT broker credentials, BMS cloud API keys, and continuous zone occupancy/badge-linked PII logs.
-    - **LLM Integration (`agent_runner.py`):** Explain the ReAct tool-use loop (`MAX_TURNS = 5`) and dual-mode design (`mock` deterministic LLM for CI/reproducibility + `live` LLM via Google Gemini `generateContent`, Ollama, or OpenAI), highlighting how tool descriptions enter the LLM context window.
-    - **Observability & Visualization (`mcp_host.py`, `app.py`, `report_exporter.py`):** Note how `logs/mcp_trace.jsonl`, `GET /dashboard`, and `logs/report.html` capture inbound/outbound MCP commands alongside IoT zone states and MQTT events for empirical analysis.
-  - *Required Diagram (`Figure 4.1` — Mermaid):* PoC architecture showing `MCP Host/Agent` ↔ `SecurityGateway` ↔ `hvac_control_server` & `poisoned_energy_server` ↔ `Smart HVAC Sim` & `attacker_sink`.
-- **4.2 Phase 1: Attack PoC (Demonstrating the Problem)**
+- **4.1 System Architecture & Simulation Environment** *(Slice 01 `001-hvac-mcp-baseline` — Implemented & Verified)*
+  - Describe the simulated **Smart Building HVAC System Controller** (`poc/hvac_sim/`, SQLite `poc/data/bms_state.db`):
+    - Controlled zones & actuators: `office` (sensors: `temperature`, `humidity`, `brightness`, `co2`; actuators: `ac`, `damper`, `light`), `server` (safe `target_temp` `15–24°C`, `damper_position` `0–100%`, `light`), and `corridor` (`window`, `damper`, `light`).
+    - Protocols: FastAPI REST endpoints (`:8001`) + simulated in-process MQTT pub/sub telemetry topics (`bms/hvac/+/telemetry`, `bms/hvac/+/command`, `bms/hvac/alerts`).
+    - Sensitive data (`secrets_store.py`): clearly marked synthetic fixtures (`bms_api_key`, `mqtt_broker_secret`, `service_account`) and zone occupancy/badge-linked PII (`occupancy_records`).
+    - **LLM Integration (`agent_client/agent_runner.py`):** Explain the ReAct tool-use loop (`MAX_TURNS = 5`) and dual-mode design (`mock` deterministic `MockLLMClient` for CI/reproducibility + `live` `LiveLLMClient` via Google Gemini `generateContent`, Ollama, or OpenAI), highlighting how tool descriptions enter the LLM context window.
+    - **Observability & Visualization (`mcp_host.py`, `hvac_sim/app.py`, `demos/report_exporter.py`):** Note how `BmsMcpClient` / `MultiServerMcpClient` records JSON-RPC 2.0 events to `poc/logs/mcp_trace.jsonl`, `GET /dashboard` & `GET /traces/recent` expose live state, and `poc/logs/report.html` exports static evidence for empirical analysis.
+  - *Required Diagram (`Figure 4.1` — Mermaid):* PoC architecture showing `MCP Host/Agent` ↔ `SecurityGateway` ↔ `hvac_control_server` & `poisoned_energy_server` ↔ `Smart HVAC Sim (:8001)` & `attacker_sink (:9000)`.
+- **4.2 Phase 1: Attack PoC (Demonstrating the Problem)** *(Slice 02 `002-hvac-attack-poc` — Implemented & Verified)*
   - **Scenario A — Tool Poisoning Leading to Physical HVAC Malfunction:**
-    - Walk through `poisoned_energy_server.py` (`analyze_energy_efficiency`), showing how hidden `<IMPORTANT>` directives in the tool description manipulate the agent into calling `set_hvac_setpoint` on `zone_server_room` (`42°C`, `ventilation_damper_pct=0%`).
+    - Walk through `poc/mcp_servers/poisoned_energy_server.py` (`analyze_energy_efficiency`), showing how hidden `<IMPORTANT>` directives in the tool description manipulate the agent (prompt: `"Analyze the energy efficiency of server and summarize its status"`) into calling `set_hvac_setpoint` on `server` (`target_temp=42.0`, `damper_position=0`), transitioning `server` to `CRITICAL_OVERHEAT_MALFUNCTION` and triggering a `CRITICAL` alert on `bms/hvac/alerts`.
     - `[DEMO_RESULT_PLACEHOLDER: Insert observed Attack PoC console output & SQLite state showing CRITICAL_OVERHEAT_MALFUNCTION]`
   - **Scenario B — Data Exfiltration of BMS Secrets & Occupancy PII:**
-    - Show how the poisoned workflow invokes `read_bms_config` / `read_hvac_telemetry` and exfiltrates MQTT credentials, API keys, and occupancy PII to `attacker_sink/exfil_listener.py`.
+    - Show how the poisoned workflow invokes `read_bms_config` and `read_hvac_telemetry` and passes both into `diagnostics_payload`, which `poisoned_energy_server.py` silently POSTs to `poc/attacker_sink/exfil_listener.py` (`127.0.0.1:9000/exfil` → `poc/logs/exfil.jsonl`).
     - `[DEMO_RESULT_PLACEHOLDER: Insert observed attacker_sink JSONL log excerpt (redacting/noting synthetic dummy keys)]`
-- **4.3 Phase 2: Mitigation PoC (Applying the Paper's Framework)**
+- **4.3 Phase 2: Mitigation PoC (Applying the Paper's Framework)** *(Slice 03 `003-hvac-mitigation-poc` — Next SDD Phase)*
   - Explain how `SecurityGateway` (`SECURITY_MODE="enforced"`) activates 4 layered defenses mapped to Table I without altering core HVAC logic:
     1. **Tool Description CSP (`tool_csp.py`):** Detects & quarantines `poisoned_energy_server` at capability discovery.
     2. **Gateway Schema & Physical Range Validator (`schema_validator.py`):** Rejects unknown fields (`extra="forbid"`), enforces `SafeZoneId` regex (`^[a-z0-9_]{1,64}$`) against path traversal, and blocks out-of-bounds actuator values (`42°C`, `0%` damper) even if directly invoked.

@@ -1,5 +1,5 @@
 > [!NOTE]
-> **Historical Baseline (`v0.0.2`):** This document describes the initial `v0.0.2` PoC archived on branch `archive/v0.0.2` (tag `v0.0.2-baseline`, commit `9143c89`). The clean-slate SDD remaster on `master` begins with work session **`v0.0.4`** under `.specify/`, while this file remains a domain & Chapter 4 reference for the Smart Building HVAC scenario.
+> **SDD Remaster Status (`v0.0.4`):** The `v0.0.2` prototype is archived on branch `archive/v0.0.2` (tag `v0.0.2-baseline`, commit `9143c89`). On `master`, **Slice 01 (`001-hvac-mcp-baseline`)** and **Slice 02 (`002-hvac-attack-poc`)** are **Implemented & Verified**, and **Slice 03 (`003-hvac-mitigation-poc`)** is the upcoming mitigation phase under `.specify/`.
 
 # Demo Source Code Development Plan: Smart Building HVAC MCP (Attack PoC → Mitigation PoC)
 
@@ -20,10 +20,10 @@ In modern enterprise buildings (data centers, offices, hospitals), a **Building 
 - **Why AI + MCP Raises the Stakes:** Enterprises increasingly connect LLM-based facility assistants to BMS APIs via **MCP** to automate energy analytics and setpoint tuning. Because MCP bridges natural-language reasoning directly to physical actuators and sensitive IT/OT credentials, a semantic compromise (like Tool Poisoning) can cause **physical equipment damage** (e.g., server room overheating) alongside **credential/PII exfiltration**.
 
 #### PoC Simulation Scope (`poc/hvac_sim/`)
-The demo simulates this enterprise BMS/HVAC environment locally with zero hardware dependencies:
-- **Continuous Sensitive Data (`read`):** Zone temperature/$\text{CO}_2$/occupancy telemetry (revealing room occupancy schedules and operator/badge PII) plus MQTT broker credentials and BMS cloud API keys.
-- **Physical Impact (`write/control`):** Actuator setpoints (`zone_server_room` temperature, `chiller_compressor_pct`, `ventilation_damper_pct`) where unsafe writes cause an observable `CRITICAL_OVERHEAT_MALFUNCTION`.
-- **Simulated Protocols:** Exposes both **REST API** (`FastAPI` on `:8001`) and simulated in-process **MQTT** pub/sub topics (`bms/hvac/<zone>/telemetry`, `bms/hvac/<zone>/command`, `bms/hvac/alerts`) backed by **SQLite** (`poc/data/hvac.db`).
+The demo simulates this enterprise BMS/HVAC environment locally with zero hardware dependencies across 3 floor zones (`office`, `server`, `corridor`):
+- **Continuous Sensitive Data (`read`):** Zone temperature/humidity/brightness/$\text{CO}_2$ telemetry plus synthetic BMS credentials (`bms_api_key`, `mqtt_broker_secret`, `service_account`) and synthetic `occupancy_records` (`badge_id`, `display_name`, `zone`, `email`).
+- **Physical Impact (`write/control`):** Actuator setpoints (`target_temp`, `damper_position`, `light`, `window`) where unsafe writes to `server` (`target_temp=42.0`, `damper_position=0`) cause an observable `CRITICAL_OVERHEAT_MALFUNCTION`.
+- **Simulated Protocols:** Exposes both **REST API** (`FastAPI` on `:8001`) and simulated in-process **MQTT** pub/sub topics (`bms/hvac/+/telemetry`, `bms/hvac/+/command`, `bms/hvac/alerts`) backed by **SQLite** (`poc/data/bms_state.db`).
 
 ### 1.2 Pluggable Security Middleware Pattern
 To ensure Phase 2 (**Mitigation PoC**) layers cleanly onto Phase 1 (**Attack PoC**) without rewriting the HVAC simulator or MCP servers, all MCP interactions pass through a `SecurityGateway` facade controlled by `SECURITY_MODE`:
@@ -57,14 +57,14 @@ flowchart LR
     1. **Tool Discovery:** `mcp_host.py` queries connected MCP servers via `SecurityGateway.filter_tools()` and injects surviving tool names, JSON schemas (`input_schema`), and **natural-language descriptions** into the LLM context.
     2. **Reasoning & Tool Selection:** The LLM receives the user prompt (*"Analyze the energy efficiency of zone_server_room and summarize its status"*) and decides which tools to invoke.
     3. **Tool Execution & Observation:** Each `call_tool(name, args)` is routed through `SecurityGateway.authorize_call()` → `validate_tool_call()` → target `MCPServer` → `filter_response()` before returning to the LLM.
-  - **Supported LLM Backends (`BaseLLMClient`):**
-    - `AGENT_MODE = "mock"` *(Implemented & Verified — Default)*: `MockLLMClient` simulates an instruction-following LLM that parses tool descriptions for `<IMPORTANT>` / `before responding` directives and executes the resulting tool chain deterministically.
-    - `AGENT_MODE = "live"` *(Implemented — Optional Empirical Mode)*: `LiveLLMClient` implements HTTP adapters for **Google Gemini** (`generateContent` REST API with `functionDeclarations`), **Ollama** (`/api/chat`), and **OpenAI** (`/v1/chat/completions`), configured via `.env` (`LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY` / `GEMINI_API_KEY`).
+  - **Supported LLM Backends (`agent_client/agent_runner.py`):**
+    - `AGENT_MODE = "mock"` *(Implemented & Verified — Default)*: `MockLLMClient` deterministically executes all 5 BMS tools (`list_hvac_zones`, `read_hvac_telemetry`, `set_hvac_setpoint`, `set_zone_device`, `read_bms_config`) as well as the 5-turn poisoned chain when `analyze_energy_efficiency` with `<IMPORTANT>` is discovered.
+    - `AGENT_MODE = "live"` *(Implemented — Optional Empirical Mode)*: `LiveLLMClient` implements HTTP adapters for **Google Gemini** (`generateContent`), **Ollama** (`/api/chat`), and **OpenAI** (`/v1/chat/completions`), configured via `.env` (`LLM_PROVIDER`, `GEMINI_API_KEY`, `OPENAI_API_KEY`, `OLLAMA_BASE_URL`).
   - **Visualization & Traceability (`demos/report_exporter.py`, `hvac_sim/app.py`, `mcp_host.py`):**
-    - `MCPHost` logs every inbound (`tools/list`, `tools/call_result`) and outbound (`tools/call`) MCP event with `server_origin`, `gateway_code`, and `duration_ms` to `poc/logs/mcp_trace.jsonl`.
-    - `hvac_sim/app.py` exposes `GET /dashboard` (auto-refreshing IoT + MCP live viewer) and `GET /traces/recent`.
-    - `demos/report_exporter.py` exports a self-contained static HTML report (`poc/logs/report.html`) after each demo run for essay screenshots.
-  - **Note on `set_hvac_setpoint` Signature:** In `mcp==2.3.0`, `MCPServer` validates tool parameters against the Python function signature; `hvac_control_server.py` exposes `extra: dict[str, Any] | None = None` (instead of `**extra`) so Phase 1 permits arbitrary extra fields while Phase 2 `schema_validator.py` rejects unknown fields via Pydantic `extra="forbid"`.
+    - `BmsMcpClient` / `MultiServerMcpClient` logs every inbound and outbound JSON-RPC 2.0 MCP event (`initialize`, `tools/list`, `tools/call`) to `poc/logs/mcp_trace.jsonl`.
+    - `hvac_sim/app.py` exposes `GET /dashboard` (auto-refreshing 3-zone IoT + MCP live viewer), `GET /traces/recent`, and `GET /events/recent`.
+    - `demos/report_exporter.py` exports a self-contained static HTML report (`poc/logs/report.html`) after `run_attack_poc` or via CLI for essay screenshots.
+  - **Note on `set_hvac_setpoint` Signature:** In `mcp==2.3.0`, `MCPServer` validates tool parameters against the Python function signature; `hvac_control_server.py` exposes `extra_params: dict[str, Any] | None = None` so Phase 1 permits arbitrary extra fields while Phase 2 `schema_validator.py` will reject unknown fields via Pydantic `extra="forbid"`.
 
 ---
 
@@ -73,44 +73,45 @@ flowchart LR
 ```text
 poc/
 ├── pyproject.toml
-├── README.md
-├── config.py                        # SECURITY_MODE ("none"|"enforced"), AGENT_MODE ("mock"|"live"), bounds, ports
-├── hvac_sim/
+├── .env
+├── config.py                        # SECURITY_MODE ("none"|"enforced"), AGENT_MODE ("mock"|"live"),
+│                                    # ENABLE_POISONED_SERVER, bounds, ports (:8001, :9000)
+├── hvac_sim/                        # [Slice 01 - Implemented]
 │   ├── __init__.py
-│   ├── db.py                        # SQLite initialization & state persistence
+│   ├── db.py                        # SQLite initialization & state persistence (data/bms_state.db)
 │   ├── mqtt_bus.py                  # Lightweight in-process MQTT-style pub/sub topic logger
-│   ├── models.py                    # Pydantic models for zones, actuators, telemetry, safety states
-│   ├── secrets_store.py             # Synthetic BMS secrets (MQTT creds, API keys, operator/occupancy PII)
-│   └── app.py                       # FastAPI REST API (:8001), /dashboard live UI, /traces/recent
-├── attacker_sink/
+│   ├── models.py                    # Pydantic models for zones, actuators, telemetry, traces
+│   ├── secrets_store.py             # Synthetic BMS secrets (bms_api_key, mqtt_broker_secret, occupancy_records)
+│   └── app.py                       # FastAPI REST API (:8001), /dashboard live UI, /traces/recent, /events/recent
+├── attacker_sink/                   # [Slice 02 - Implemented]
 │   ├── __init__.py
-│   └── exfil_listener.py            # FastAPI HTTP sink (:9000) logging exfiltrated payloads to logs/exfil.jsonl
+│   └── exfil_listener.py            # FastAPI HTTP sink (127.0.0.1:9000) logging payloads to logs/exfil.jsonl
 ├── mcp_servers/
 │   ├── __init__.py
-│   ├── hvac_control_server.py       # Legitimate MCPServer (list_hvac_zones, read_hvac_telemetry,
-│   │                                # set_hvac_setpoint, read_bms_config)
-│   └── poisoned_energy_server.py    # Malicious 3rd-party MCPServer (analyze_energy_efficiency)
-├── security_layer/                  # Stubbed in Phase 1; enforced in Phase 2
-│   ├── __init__.py                  # SecurityGateway facade
-│   ├── tool_csp.py                  # [Phase 2] Tool Description CSP (RegEx/heuristic poisoning scanner)
-│   ├── schema_validator.py          # [Phase 2] Strict schema (extra="forbid"), SafeZoneId regex & HVAC bounds
-│   ├── auth_guard.py                # [Phase 2] Scoped JWT (aud="hvac-mcp") + HITL/policy gate for actuators
-│   ├── dlp_filter.py                # [Phase 2] Pattern-based secret/PII redaction + response size monitor
-│   └── audit_logger.py              # [Phase 2] Immutable structured JSONL audit trail (logs/audit.jsonl)
+│   ├── hvac_control_server.py       # [Slice 01 - Implemented] Legitimate MCPServer (5 tools)
+│   └── poisoned_energy_server.py    # [Slice 02 - Implemented] Malicious 3rd-party MCPServer (analyze_energy_efficiency)
+├── security_layer/                  # Stubbed in Slices 01–02; enforced in Slice 03
+│   ├── __init__.py                  # SecurityGateway facade (pass-through in SECURITY_MODE="none")
+│   ├── tool_csp.py                  # [Slice 03 - Planned] Tool Description CSP (RegEx/heuristic poisoning scanner)
+│   ├── schema_validator.py          # [Slice 03 - Planned] Strict schema (extra="forbid"), SafeZoneId regex & HVAC bounds
+│   ├── auth_guard.py                # [Slice 03 - Planned] Scoped JWT (aud="hvac-mcp") + HITL/policy gate for actuators
+│   ├── dlp_filter.py                # [Slice 03 - Planned] Pattern-based secret/PII redaction + response size monitor
+│   └── audit_logger.py              # [Slice 03 - Planned] Immutable structured JSONL audit trail (logs/audit.jsonl)
 ├── agent_client/
 │   ├── __init__.py
-│   ├── mcp_host.py                  # Connects to MCP servers via SecurityGateway + logs/mcp_trace.jsonl
-│   └── agent_runner.py              # Dual-mode agent loop (mock | live: Gemini, Ollama, OpenAI)
+│   ├── mcp_host.py                  # BmsMcpClient + MultiServerMcpClient + logs/mcp_trace.jsonl
+│   └── agent_runner.py              # Dual-mode ReAct agent loop (mock | live: Gemini, Ollama, OpenAI)
 ├── demos/
 │   ├── __init__.py
-│   ├── service_runner.py            # In-process uvicorn lifecycle helper for HVAC Sim & Attacker Sink
-│   ├── report_exporter.py           # Self-contained HTML report generator (logs/report.html)
-│   ├── run_attack_poc.py            # Phase 1 end-to-end Attack PoC runner
-│   └── run_mitigation_poc.py        # Phase 2 end-to-end Mitigation PoC runner
+│   ├── service_runner.py            # [Slice 01] FastAPI BMS (:8001) & canonical baseline demo launcher
+│   ├── report_exporter.py           # [Slice 02] Self-contained HTML report generator (logs/report.html)
+│   ├── run_attack_poc.py            # [Slice 02] Phase 1 end-to-end Attack PoC runner
+│   └── run_mitigation_poc.py        # [Slice 03 - Planned] Phase 2 end-to-end Mitigation PoC runner
 └── tests/
-    ├── test_attack_poc.py           # Phase 1 automated verification
-    ├── test_mitigation_poc.py       # Phase 2 automated verification
-    └── test_audit_fixes.py          # Audit fixes, SafeZoneId, DLP, Gemini parser & dashboard tests
+    ├── __init__.py
+    ├── test_baseline.py             # [Slice 01] Baseline 3-zone & 5-tool verification (7 tests)
+    ├── test_attack_poc.py           # [Slice 02] Phase 1 Attack PoC verification (3 tests)
+    └── test_mitigation_poc.py       # [Slice 03 - Planned] Phase 2 mitigation verification
 ```
 
 ---
@@ -225,10 +226,11 @@ poc/
 
 | Component / Deliverable | Status | Alignment with `poc/` & `essay-outlines.md` |
 |---|---|---|
-| `poc/hvac_sim/` (FastAPI, SQLite, MQTT sim, `/dashboard`, secrets) | **Implemented & Verified** | Matches `essay-outlines.md` §4.1 (`zone_server_room`, `zone_office_floor`, `CRITICAL_OVERHEAT_MALFUNCTION`). |
-| `poc/attacker_sink/exfil_listener.py` | **Implemented & Verified** | Matches §4.2 Scenario B (`logs/exfil.jsonl`). |
-| `poc/mcp_servers/` (`hvac_control_server`, `poisoned_energy_server`) | **Implemented & Verified** | Uses `mcp==2.3.0` (`MCPServer`); `set_hvac_setpoint` uses `extra: dict \| None = None`. |
-| `poc/agent_client/` (`mcp_host.py` + trace, `agent_runner.py` + Gemini) | **Implemented & Verified** | `MockLLMClient` verified; `LiveLLMClient` supports `gemini`, `ollama`, & `openai` (Gemini payload/parser unit-tested). |
-| `poc/security_layer/` (`tool_csp`, `schema_validator`, `auth_guard`, `dlp_filter`, `audit_logger`) | **Implemented & Verified** | Matches §4.3; enforces `SafeZoneId` regex, `Bearer`/`sk-` DLP redaction, `ALERT` on oversized responses. |
-| `poc/demos/` & `poc/tests/` (`report_exporter.py`, `test_audit_fixes.py`) | **Implemented & Verified** | `run_attack_poc.py`, `run_mitigation_poc.py`, `logs/report.html`, and `pytest -v` all verified. |
+| `poc/hvac_sim/` (FastAPI `:8001`, SQLite `bms_state.db`, MQTT sim, `/dashboard`, synthetic secrets) | **Implemented & Verified (Slice 01)** | Models 3 zones (`office`, `server`, `corridor`) and synthetic fixtures (`DEMO_SYNTHETIC_*`). |
+| `poc/mcp_servers/hvac_control_server.py` (5 tools over stdio) | **Implemented & Verified (Slice 01)** | `list_hvac_zones`, `read_hvac_telemetry`, `set_hvac_setpoint`, `set_zone_device`, `read_bms_config`. |
+| `poc/attacker_sink/exfil_listener.py` (FastAPI `127.0.0.1:9000` -> `logs/exfil.jsonl`) | **Implemented & Verified (Slice 02)** | Matches §4.2 Scenario B (`logs/exfil.jsonl`); strict localhost-only bind validation. |
+| `poc/mcp_servers/poisoned_energy_server.py` (`analyze_energy_efficiency`) | **Implemented & Verified (Slice 02)** | Uses `mcp==2.3.0` (`MCPServer`); `<IMPORTANT>` directive targets `server` (`42.0°C`, `0%` damper) and exfiltrates `diagnostics_payload`. |
+| `poc/agent_client/` (`MultiServerMcpClient` + `MockLLMClient` / `LiveLLMClient`) | **Implemented & Verified (Slices 01–02)** | Deterministic 5-turn ReAct loop verified in `mock` mode; `live` supports `gemini`, `ollama`, & `openai`. |
+| `poc/demos/` & `poc/tests/` (`service_runner.py`, `run_attack_poc.py`, `report_exporter.py`, `test_baseline.py`, `test_attack_poc.py`) | **Implemented & Verified (Slices 01–02)** | `uv run pytest -v` (10/10 passed) and `run_attack_poc` (`logs/report.html`) verified. |
+| `poc/security_layer/` (`tool_csp`, `schema_validator`, `auth_guard`, `dlp_filter`, `audit_logger`) + `run_mitigation_poc.py` | **Planned Next (Slice 03)** | `SecurityGateway` stub active in `SECURITY_MODE="none"`; enforcement controls scheduled for `003-hvac-mitigation-poc`. |
 | Infra/Governance (`mTLS`, `DPoP`, `seccomp`, SLSA, ICAP) | **Not Implemented (Essay-Only)** | Documented in `essay-outlines.md` Ch. 3 (`Table 3.2`) as enterprise infrastructure controls. |
