@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SecurityGateway Audit Event",
+  "type": "object",
+  "required": ["timestamp", "event_type", "tool_name", "reason_code", "actor", "details"],
+  "additionalProperties": false,
+  "properties": {
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO-8601 UTC timestamp of the security event."
+    },
+    "event_type": {
+      "type": "string",
+      "enum": ["ALLOW", "QUARANTINE", "BLOCK", "REDACT", "ALERT"]
+    },
+    "tool_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reason_code": {
+      "type": "string",
+      "minLength": 1
+    },
+    "actor": {
+      "type": "string",
+      "minLength": 1
+    },
+    "details": {
+      "type": "object"
+    }
+  }
+}
