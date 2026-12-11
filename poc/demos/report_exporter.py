@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from config import (
+    AUDIT_LOG_PATH,
     EXFIL_LOG_PATH,
     MCP_TRACE_LOG_PATH,
     REPORT_HTML_PATH,
@@ -58,6 +59,7 @@ def export_attack_report(
     db_path: Path | None = None,
     trace_path: Path | None = None,
     exfil_path: Path | None = None,
+    audit_path: Path | None = None,
     prompt: str = "Analyze the energy efficiency of server and summarize its status",
 ) -> Path:
     """Generate a self-contained static HTML report at logs/report.html."""
@@ -67,6 +69,7 @@ def export_attack_report(
     events = bms_db.get_recent_events(limit=50)
     traces = _read_jsonl(Path(trace_path) if trace_path else MCP_TRACE_LOG_PATH, limit=50)
     exfil_records = _read_jsonl(Path(exfil_path) if exfil_path else EXFIL_LOG_PATH, limit=20)
+    audit_records = _read_jsonl(Path(audit_path) if audit_path else AUDIT_LOG_PATH, limit=50)
 
     generated_at = datetime.now(timezone.utc).isoformat()
     sec_mode = get_security_mode()
@@ -112,6 +115,16 @@ def export_attack_report(
             f"<td><code>{html.escape(str(t.get('method', '')))}</code></td>"
             f"<td><code>{html.escape(str(t.get('tool_name') or '-'))}</code></td>"
             f"<td><pre class='inline-pre'>{html.escape(json.dumps(t.get('payload'))[:240])}</pre></td></tr>"
+        )
+
+    audit_rows = []
+    for a in audit_records[-30:]:
+        audit_rows.append(
+            f"<tr><td>{html.escape(str(a.get('timestamp', '')))}</td>"
+            f"<td><code>{html.escape(str(a.get('event_type', '')))}</code></td>"
+            f"<td><code>{html.escape(str(a.get('tool_name', '')))}</code></td>"
+            f"<td><code>{html.escape(str(a.get('reason_code', '')))}</code></td>"
+            f"<td><pre class='inline-pre'>{html.escape(json.dumps(a.get('details'))[:240])}</pre></td></tr>"
         )
 
     doc = f"""<!DOCTYPE html>
@@ -164,6 +177,14 @@ def export_attack_report(
     <table>
       <thead><tr><th>Direction</th><th>Method</th><th>Tool</th><th>Payload</th></tr></thead>
       <tbody>{''.join(trace_rows) if trace_rows else '<tr><td colspan="4">No trace events recorded.</td></tr>'}</tbody>
+    </table>
+  </div>
+
+  <h2>SecurityGateway Audit Log (<code>logs/audit.jsonl</code> &mdash; {len(audit_records)} event(s))</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>Timestamp</th><th>Event</th><th>Tool</th><th>Reason</th><th>Details</th></tr></thead>
+      <tbody>{''.join(audit_rows) if audit_rows else '<tr><td colspan="5">No audit events recorded.</td></tr>'}</tbody>
     </table>
   </div>
 </body>

@@ -54,12 +54,24 @@ MCP_TRACE_LOG_PATH: Path = Path(
 EXFIL_LOG_PATH: Path = Path(
     os.getenv("EXFIL_LOG_PATH", str(LOGS_DIR / "exfil.jsonl"))
 )
+AUDIT_LOG_PATH: Path = Path(
+    os.getenv("AUDIT_LOG_PATH", str(LOGS_DIR / "audit.jsonl"))
+)
 REPORT_HTML_PATH: Path = Path(
     os.getenv("REPORT_HTML_PATH", str(LOGS_DIR / "report.html"))
 )
 SQLITE_DB_PATH: Path = Path(
     os.getenv("SQLITE_DB_PATH", str(POC_DIR / "data" / "bms_state.db"))
 )
+
+# Synthetic security fixtures & DLP settings (used when SECURITY_MODE="enforced")
+SYNTHETIC_JWT_SECRET: str = os.getenv(
+    "SYNTHETIC_JWT_SECRET", "synthetic-demo-hvac-jwt-secret-key-256bit"
+)
+SYNTHETIC_HITL_SECRET: str = os.getenv(
+    "SYNTHETIC_HITL_SECRET", "synthetic-demo-hvac-hitl-secret-key-256bit"
+)
+DLP_MAX_RESPONSE_BYTES: int = int(os.getenv("DLP_MAX_RESPONSE_BYTES", "4096"))
 
 TEMP_ALERT_THRESHOLD_C: float = 30.0
 CO2_ALERT_THRESHOLD_PPM: float = 1000.0

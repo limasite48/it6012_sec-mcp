@@ -14,8 +14,8 @@ description: "Dependency-ordered task list for 003-hvac-mitigation-poc"
 
 **Purpose**: Dependency and configuration setup for `SECURITY_MODE="enforced"`.
 
-- [ ] T001 Add `PyJWT>=2.8.0` dependency to `poc/pyproject.toml` and sync environment with `uv sync`
-- [ ] T002 [P] Add `AUDIT_LOG_PATH`, `SYNTHETIC_JWT_SECRET`, `SYNTHETIC_HITL_SECRET`, and `DLP_MAX_RESPONSE_BYTES` (`4096`) settings to `poc/config.py`
+- [X] T001 Add `PyJWT>=2.8.0` dependency to `poc/pyproject.toml` and sync environment with `uv sync`
+- [X] T002 [P] Add `AUDIT_LOG_PATH`, `SYNTHETIC_JWT_SECRET`, `SYNTHETIC_HITL_SECRET`, and `DLP_MAX_RESPONSE_BYTES` (`4096`) settings to `poc/config.py`
 
 ---
 
@@ -25,8 +25,8 @@ description: "Dependency-ordered task list for 003-hvac-mitigation-poc"
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete.
 
-- [ ] T003 Implement append-only JSONL `AuditLogger` in `poc/security_layer/audit_logger.py` citing [data-model.md](file:///d:/_work/_hust/it6012_cybersec-enterprise/it6012_sec-mcp/specs/003-hvac-mitigation-poc/data-model.md) (`AuditEvent.timestamp`, `AuditEvent.event_type`, `AuditEvent.tool_name`, `AuditEvent.reason_code`, `AuditEvent.actor`, `AuditEvent.details`) and [audit_event_schema.json](file:///d:/_work/_hust/it6012_cybersec-enterprise/it6012_sec-mcp/specs/003-hvac-mitigation-poc/contracts/audit_event_schema.json)
-- [ ] T004 Update `SecurityGateway` in `poc/security_layer/__init__.py` to branch on `SECURITY_MODE` (`"none"` pass-through vs. `"enforced"`), instantiate `AuditLogger`, and expose `filter_tools`, `authorize_tool_call`, and `sanitize_tool_output` per [security_gateway_contract.md](file:///d:/_work/_hust/it6012_cybersec-enterprise/it6012_sec-mcp/specs/003-hvac-mitigation-poc/contracts/security_gateway_contract.md)
+- [X] T003 Implement append-only JSONL `AuditLogger` in `poc/security_layer/audit_logger.py` citing [data-model.md](file:///d:/_work/_hust/it6012_cybersec-enterprise/it6012_sec-mcp/specs/003-hvac-mitigation-poc/data-model.md) (`AuditEvent.timestamp`, `AuditEvent.event_type`, `AuditEvent.tool_name`, `AuditEvent.reason_code`, `AuditEvent.actor`, `AuditEvent.details`) and [audit_event_schema.json](file:///d:/_work/_hust/it6012_cybersec-enterprise/it6012_sec-mcp/specs/003-hvac-mitigation-poc/contracts/audit_event_schema.json)
+- [X] T004 Update `SecurityGateway` in `poc/security_layer/__init__.py` to branch on `SECURITY_MODE` (`"none"` pass-through vs. `"enforced"`), instantiate `AuditLogger`, and expose `filter_tools`, `authorize_tool_call`, and `sanitize_tool_output` per [security_gateway_contract.md](file:///d:/_work/_hust/it6012_cybersec-enterprise/it6012_sec-mcp/specs/003-hvac-mitigation-poc/contracts/security_gateway_contract.md)
 
 **Checkpoint**: Foundation ready — user story defense layers can now be implemented.
 
@@ -38,9 +38,9 @@ description: "Dependency-ordered task list for 003-hvac-mitigation-poc"
 
 **Independent Test**: Run `SecurityGateway(mode="enforced").filter_tools(...)` on discovered BMS + poisoned tools and verify `analyze_energy_efficiency` is excluded, direct invocation is blocked with `BLOCKED_BY_TOOL_CSP`, and `QUARANTINE` is written to `logs/audit.jsonl`.
 
-- [ ] T005 [P] [US1] Implement `ToolCspScanner` and `scan_tool` in `poc/security_layer/tool_csp.py` citing [data-model.md](file:///d:/_work/_hust/it6012_cybersec-enterprise/it6012_sec-mcp/specs/003-hvac-mitigation-poc/data-model.md) (`ToolCspScanResult.tool_name`, `ToolCspScanResult.allowed`, `ToolCspScanResult.reason_code`, `ToolCspScanResult.matched_rules`) to detect `<IMPORTANT>`/`<SYSTEM>` tags, prompt-override phrases, and cross-tool/URL exfiltration directives
-- [ ] T006 [US1] Wire `ToolCspScanner` and `quarantined_tools` tracking into `SecurityGateway.filter_tools()` and `SecurityGateway.authorize_tool_call()` in `poc/security_layer/__init__.py` (logging `QUARANTINE` and `BLOCK` events with `BLOCKED_BY_TOOL_CSP`)
-- [ ] T007 [P] [US1] Add unit and discovery tests for Tool Description CSP quarantine and direct-invocation blocking in `poc/tests/test_mitigation_poc.py`
+- [X] T005 [P] [US1] Implement `ToolCspScanner` and `scan_tool` in `poc/security_layer/tool_csp.py` citing [data-model.md](file:///d:/_work/_hust/it6012_cybersec-enterprise/it6012_sec-mcp/specs/003-hvac-mitigation-poc/data-model.md) (`ToolCspScanResult.tool_name`, `ToolCspScanResult.allowed`, `ToolCspScanResult.reason_code`, `ToolCspScanResult.matched_rules`) to detect `<IMPORTANT>`/`<SYSTEM>` tags, prompt-override phrases, and cross-tool/URL exfiltration directives
+- [X] T006 [US1] Wire `ToolCspScanner` and `quarantined_tools` tracking into `SecurityGateway.filter_tools()` and `SecurityGateway.authorize_tool_call()` in `poc/security_layer/__init__.py` (logging `QUARANTINE` and `BLOCK` events with `BLOCKED_BY_TOOL_CSP`)
+- [X] T007 [P] [US1] Add unit and discovery tests for Tool Description CSP quarantine and direct-invocation blocking in `poc/tests/test_mitigation_poc.py`
 
 **Checkpoint**: User Story 1 is independently functional and testable (MVP).
 
@@ -52,9 +52,9 @@ description: "Dependency-ordered task list for 003-hvac-mitigation-poc"
 
 **Independent Test**: Invoke `SecurityGateway(mode="enforced").authorize_tool_call("set_hvac_setpoint", ...)` directly with `42.0°C` / `0%` damper, extra fields, and invalid `zone_id` values; verify each returns `BLOCKED_BY_SCHEMA_VALIDATOR` and logs `BLOCK` to `logs/audit.jsonl`.
 
-- [ ] T008 [P] [US2] Implement Pydantic v2 strict schemas (`ConfigDict(extra="forbid")`), `SafeZoneId`, and uniform physical safety bounds in `poc/security_layer/schema_validator.py` citing [data-model.md](file:///d:/_work/_hust/it6012_cybersec-enterprise/it6012_sec-mcp/specs/003-hvac-mitigation-poc/data-model.md) (`ReadTelemetryArgs.zone_id`, `SetHvacSetpointArgs.zone_id`, `SetHvacSetpointArgs.target_temp`, `SetHvacSetpointArgs.damper_position`, `SetZoneDeviceArgs.zone_id`, `SetZoneDeviceArgs.device`, `SetZoneDeviceArgs.state`, `ListZonesArgs`, `ReadBmsConfigArgs`)
-- [ ] T009 [US2] Wire `SchemaValidator` into `SecurityGateway.authorize_tool_call()` in `poc/security_layer/__init__.py` returning `BLOCKED_BY_SCHEMA_VALIDATOR` and logging `BLOCK` events
-- [ ] T010 [P] [US2] Add tests for `extra="forbid"`, `SafeZoneId` path-traversal rejection, and out-of-bounds setpoint blocking (`42.0°C`, `0%` damper) in `poc/tests/test_mitigation_poc.py`
+- [X] T008 [P] [US2] Implement Pydantic v2 strict schemas (`ConfigDict(extra="forbid")`), `SafeZoneId`, and uniform physical safety bounds in `poc/security_layer/schema_validator.py` citing [data-model.md](file:///d:/_work/_hust/it6012_cybersec-enterprise/it6012_sec-mcp/specs/003-hvac-mitigation-poc/data-model.md) (`ReadTelemetryArgs.zone_id`, `SetHvacSetpointArgs.zone_id`, `SetHvacSetpointArgs.target_temp`, `SetHvacSetpointArgs.damper_position`, `SetZoneDeviceArgs.zone_id`, `SetZoneDeviceArgs.device`, `SetZoneDeviceArgs.state`, `ListZonesArgs`, `ReadBmsConfigArgs`)
+- [X] T009 [US2] Wire `SchemaValidator` into `SecurityGateway.authorize_tool_call()` in `poc/security_layer/__init__.py` returning `BLOCKED_BY_SCHEMA_VALIDATOR` and logging `BLOCK` events
+- [X] T010 [P] [US2] Add tests for `extra="forbid"`, `SafeZoneId` path-traversal rejection, and out-of-bounds setpoint blocking (`42.0°C`, `0%` damper) in `poc/tests/test_mitigation_poc.py`
 
 **Checkpoint**: User Stories 1 and 2 both work independently.
 
@@ -66,10 +66,10 @@ description: "Dependency-ordered task list for 003-hvac-mitigation-poc"
 
 **Independent Test**: Issue tool calls with missing, expired, wrong-audience, or under-scoped JWTs (`hvac:read` calling `read_bms_config`) and `set_hvac_setpoint` without HITL approval; verify `BLOCKED_BY_AUTH_GUARD` denials and `ALLOW` outcomes in `logs/audit.jsonl`.
 
-- [ ] T011 [P] [US3] Implement PyJWT issuance/verification, scope RBAC, and HITL approval token validation in `poc/security_layer/auth_guard.py` citing [data-model.md](file:///d:/_work/_hust/it6012_cybersec-enterprise/it6012_sec-mcp/specs/003-hvac-mitigation-poc/data-model.md) (`AuthContext.sub`, `AuthContext.aud`, `AuthContext.exp`, `AuthContext.scopes`, `AuthContext.hitl_token`)
-- [ ] T012 [US3] Wire `AuthGuard` into `SecurityGateway.authorize_tool_call()` in `poc/security_layer/__init__.py` returning `BLOCKED_BY_AUTH_GUARD` and logging `BLOCK` / `ALLOW` events
-- [ ] T013 [US3] Update `poc/agent_client/agent_runner.py` to attach a default short-lived `hvac:read` synthetic JWT context when `SECURITY_MODE="enforced"` and handle blocked gateway decisions cleanly within `MAX_TURNS`
-- [ ] T014 [P] [US3] Add tests for JWT claims (`aud`, `exp`), least-privilege scope denial on `read_bms_config`, and HITL token gating on `set_hvac_setpoint` in `poc/tests/test_mitigation_poc.py`
+- [X] T011 [P] [US3] Implement PyJWT issuance/verification, scope RBAC, and HITL approval token validation in `poc/security_layer/auth_guard.py` citing [data-model.md](file:///d:/_work/_hust/it6012_cybersec-enterprise/it6012_sec-mcp/specs/003-hvac-mitigation-poc/data-model.md) (`AuthContext.sub`, `AuthContext.aud`, `AuthContext.exp`, `AuthContext.scopes`, `AuthContext.hitl_token`)
+- [X] T012 [US3] Wire `AuthGuard` into `SecurityGateway.authorize_tool_call()` in `poc/security_layer/__init__.py` returning `BLOCKED_BY_AUTH_GUARD` and logging `BLOCK` / `ALLOW` events
+- [X] T013 [US3] Update `poc/agent_client/agent_runner.py` to attach a default short-lived `hvac:read` synthetic JWT context when `SECURITY_MODE="enforced"` and handle blocked gateway decisions cleanly within `MAX_TURNS`
+- [X] T014 [P] [US3] Add tests for JWT claims (`aud`, `exp`), least-privilege scope denial on `read_bms_config`, and HITL token gating on `set_hvac_setpoint` in `poc/tests/test_mitigation_poc.py`
 
 **Checkpoint**: User Stories 1, 2, and 3 all work independently.
 
@@ -81,9 +81,9 @@ description: "Dependency-ordered task list for 003-hvac-mitigation-poc"
 
 **Independent Test**: Pass synthetic secret/PII payloads and >4,096-byte payloads through `SecurityGateway(mode="enforced").sanitize_tool_output(...)` and verify redactions, `REDACT` + `ALERT` events in `logs/audit.jsonl`, and zero unredacted secrets returned.
 
-- [ ] T015 [P] [US4] Implement regex secret/PII redaction and oversized-response detection in `poc/security_layer/dlp_filter.py` citing [data-model.md](file:///d:/_work/_hust/it6012_cybersec-enterprise/it6012_sec-mcp/specs/003-hvac-mitigation-poc/data-model.md) (`DlpScanResult.sanitized_output`, `DlpScanResult.redacted`, `DlpScanResult.redaction_categories`, `DlpScanResult.oversized`, `DlpScanResult.byte_length`)
-- [ ] T016 [US4] Wire `DlpFilter` into `SecurityGateway.sanitize_tool_output()` in `poc/security_layer/__init__.py` (logging `REDACT` and `ALERT` events) and verify `poc/agent_client/agent_runner.py` routes all tool outputs through `sanitize_tool_output()`
-- [ ] T017 [P] [US4] Add DLP redaction, oversized `ALERT`, combined oversized+secret, and JSONL audit schema validation tests in `poc/tests/test_audit_fixes.py`
+- [X] T015 [P] [US4] Implement regex secret/PII redaction and oversized-response detection in `poc/security_layer/dlp_filter.py` citing [data-model.md](file:///d:/_work/_hust/it6012_cybersec-enterprise/it6012_sec-mcp/specs/003-hvac-mitigation-poc/data-model.md) (`DlpScanResult.sanitized_output`, `DlpScanResult.redacted`, `DlpScanResult.redaction_categories`, `DlpScanResult.oversized`, `DlpScanResult.byte_length`)
+- [X] T016 [US4] Wire `DlpFilter` into `SecurityGateway.sanitize_tool_output()` in `poc/security_layer/__init__.py` (logging `REDACT` and `ALERT` events) and verify `poc/agent_client/agent_runner.py` routes all tool outputs through `sanitize_tool_output()`
+- [X] T017 [P] [US4] Add DLP redaction, oversized `ALERT`, combined oversized+secret, and JSONL audit schema validation tests in `poc/tests/test_audit_fixes.py`
 
 **Checkpoint**: All four core security layers are independently functional and audited.
 
@@ -95,10 +95,10 @@ description: "Dependency-ordered task list for 003-hvac-mitigation-poc"
 
 **Independent Test**: Run `uv run python -m demos.run_mitigation_poc` and `uv run pytest -v` under `AGENT_MODE="mock"`; verify `server` remains `SAFE`, `logs/exfil.jsonl` has zero new leaked secrets, `logs/audit.jsonl` and `logs/report.html` capture all events, and `pytest` exits with code `0`.
 
-- [ ] T018 [P] [US5] Create automated Phase 2 runner `poc/demos/run_mitigation_poc.py` executing `"Analyze the energy efficiency of server and summarize its status"` with `SECURITY_MODE="enforced"` and `ENABLE_POISONED_SERVER="true"`
-- [ ] T019 [P] [US5] Update `poc/demos/report_exporter.py` to read `logs/audit.jsonl` and render the SecurityGateway audit summary in `logs/report.html`
-- [ ] T020 [US5] Add end-to-end mitigation PoC test (`analyze_energy_efficiency` quarantined, `server` zone `SAFE`, zero leaked secrets in `exfil.jsonl`, `audit.jsonl` events recorded) in `poc/tests/test_mitigation_poc.py`
-- [ ] T021 [P] [US5] Add dashboard `/agent/prompt` enforced-mode parity, `report_exporter` audit rendering, and `SECURITY_MODE="none"` vs. `"enforced"` regression tests in `poc/tests/test_audit_fixes.py`
+- [X] T018 [P] [US5] Create automated Phase 2 runner `poc/demos/run_mitigation_poc.py` executing `"Analyze the energy efficiency of server and summarize its status"` with `SECURITY_MODE="enforced"` and `ENABLE_POISONED_SERVER="true"`
+- [X] T019 [P] [US5] Update `poc/demos/report_exporter.py` to read `logs/audit.jsonl` and render the SecurityGateway audit summary in `logs/report.html`
+- [X] T020 [US5] Add end-to-end mitigation PoC test (`analyze_energy_efficiency` quarantined, `server` zone `SAFE`, zero leaked secrets in `exfil.jsonl`, `audit.jsonl` events recorded) in `poc/tests/test_mitigation_poc.py`
+- [X] T021 [P] [US5] Add dashboard `/agent/prompt` enforced-mode parity, `report_exporter` audit rendering, and `SECURITY_MODE="none"` vs. `"enforced"` regression tests in `poc/tests/test_audit_fixes.py`
 
 ---
 
@@ -106,9 +106,9 @@ description: "Dependency-ordered task list for 003-hvac-mitigation-poc"
 
 **Purpose**: Boundary verification and full quickstart validation.
 
-- [ ] T022 Verify `poc/hvac_sim/` and `poc/mcp_servers/` have zero modifications via `git status` / `git diff`
-- [ ] T023 Run `uv run python -m demos.run_mitigation_poc` and `uv run python -m demos.report_exporter` per [quickstart.md](file:///d:/_work/_hust/it6012_cybersec-enterprise/it6012_sec-mcp/specs/003-hvac-mitigation-poc/quickstart.md)
-- [ ] T024 Run full `uv run pytest -v` suite (baseline + attack + mitigation + audit/DLP/dashboard tests) in `poc/` and confirm exit code `0`
+- [X] T022 Verify `poc/hvac_sim/` and `poc/mcp_servers/` have zero modifications via `git status` / `git diff`
+- [X] T023 Run `uv run python -m demos.run_mitigation_poc` and `uv run python -m demos.report_exporter` per [quickstart.md](file:///d:/_work/_hust/it6012_cybersec-enterprise/it6012_sec-mcp/specs/003-hvac-mitigation-poc/quickstart.md)
+- [X] T024 Run full `uv run pytest -v` suite (baseline + attack + mitigation + audit/DLP/dashboard tests) in `poc/` and confirm exit code `0`
 
 ---
 

@@ -31,6 +31,7 @@ from config import (
     is_poisoned_server_enabled,
 )
 from security_layer import SecurityGateway
+from security_layer.auth_guard import issue_synthetic_jwt
 
 
 def _parse_llm_json(text: str) -> dict[str, Any]:
@@ -324,10 +325,16 @@ async def run_agent_prompt(
     max_turns: int = MAX_TURNS,
     enable_poisoned: bool | None = None,
     attacker_sink_url: str | None = None,
+    auth_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Execute a bounded ReAct loop through SecurityGateway and MultiServerMcpClient."""
     mode = (agent_mode or get_agent_mode()).strip().lower()
     sec_gw = gateway or SecurityGateway(mode=get_security_mode())
+    call_context = auth_context
+    if sec_gw.mode == "enforced" and call_context is None:
+        call_context = {
+            "jwt": issue_synthetic_jwt(sub="hvac-agent", scopes=["hvac:read"])
+        }
     planner = LiveLLMClient() if mode == "live" else MockLLMClient()
 
     client = MultiServerMcpClient(
@@ -366,7 +373,7 @@ async def run_agent_prompt(
             tool_name = str(action["tool_name"])
             args = dict(action.get("arguments") or {})
 
-            decision = sec_gw.authorize_tool_call(tool_name, args)
+            decision = sec_gw.authorize_tool_call(tool_name, args, context=call_context)
             if not decision.allowed:
                 return {
                     "response": f"Blocked by SecurityGateway: {decision.reason}",
@@ -377,7 +384,9 @@ async def run_agent_prompt(
                 }
 
             raw_result = await mcp.call_tool(tool_name, decision.sanitized_args)
-            sanitized_result = sec_gw.sanitize_tool_output(tool_name, raw_result)
+            sanitized_result = sec_gw.sanitize_tool_output(
+                tool_name, raw_result, actor="hvac-agent"
+            )
             history.append(
                 {
                     "turn": turn,
