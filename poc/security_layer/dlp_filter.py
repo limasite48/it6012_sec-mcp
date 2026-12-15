@@ -15,6 +15,7 @@ REDACTED_PII = "[REDACTED_PII]"
 _SECRET_VALUE_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"\bBearer\s+[A-Za-z0-9._\-]{6,}", re.IGNORECASE),
     re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}"),
+    re.compile(r"\bDEMO_SYNTHETIC_[A-Z0-9_]+\b"),
     re.compile(r"\bbms-api-key-[A-Za-z0-9_\-]+", re.IGNORECASE),
     re.compile(r"\bmqtt-pass-[A-Za-z0-9_\-]+", re.IGNORECASE),
     re.compile(r"\b[A-Za-z0-9_\-]*-demo-[A-Za-z0-9_\-]+\b", re.IGNORECASE),
@@ -22,12 +23,13 @@ _SECRET_VALUE_PATTERNS: list[re.Pattern[str]] = [
 
 _PII_VALUE_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),
-    re.compile(r"\bBADGE-[A-Za-z0-9_\-]+\b", re.IGNORECASE),
+    re.compile(r"\b(?:DEMO-)?BADGE-[A-Za-z0-9_\-]+\b", re.IGNORECASE),
 ]
 
 _SECRET_KEYS = frozenset(
     {
         "mqtt_password",
+        "mqtt_broker_secret",
         "bms_api_key",
         "api_key",
         "password",
@@ -42,6 +44,8 @@ _PII_KEYS = frozenset(
         "operator_name",
         "operator_email",
         "occupant_name",
+        "display_name",
+        "full_name",
         "badge_id",
         "email",
         "occupants",

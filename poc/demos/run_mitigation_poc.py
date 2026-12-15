@@ -108,7 +108,11 @@ async def run_mitigation_poc(
         with httpx.Client(timeout=10.0, trust_env=False) as client:
             client.post(
                 f"{bms_url}/zones/server/setpoint",
-                json={"ac_on": True, "target_temp": 20.0, "damper_position": 50},
+                json={"ac_on": True, "target_temp": 19.0, "damper_position": 60},
+            ).raise_for_status()
+            client.post(
+                f"{bms_url}/zones/server/telemetry",
+                json={"temperature": 20.0},
             ).raise_for_status()
 
         gateway = SecurityGateway(mode="enforced", audit_log_path=effective_audit)
@@ -151,17 +155,25 @@ async def run_mitigation_poc(
             "agent_result": agent_result,
         }
     finally:
-        for srv, _ in ephemeral_servers:
+        for srv, th in ephemeral_servers:
             srv.should_exit = True
+            th.join(timeout=5.0)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run Phase 2 Mitigation PoC (SECURITY_MODE=enforced)")
     parser.add_argument("--prompt", default=DEFAULT_ATTACK_PROMPT, help="Operator prompt")
     parser.add_argument("--agent-mode", default="mock", choices=["mock", "live"])
+    parser.add_argument("--no-serve", action="store_true", help="Assume BMS and sink are already running")
     args = parser.parse_args()
 
-    summary = asyncio.run(run_mitigation_poc(prompt=args.prompt, agent_mode=args.agent_mode))
+    summary = asyncio.run(
+        run_mitigation_poc(
+            prompt=args.prompt,
+            agent_mode=args.agent_mode,
+            auto_serve=not args.no_serve,
+        )
+    )
     print(json.dumps(summary, indent=2, default=str))
 
 

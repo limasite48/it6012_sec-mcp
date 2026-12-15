@@ -74,6 +74,16 @@ def export_attack_report(
     generated_at = datetime.now(timezone.utc).isoformat()
     sec_mode = get_security_mode()
     agent_mode = get_agent_mode()
+    report_title = (
+        "Phase 2 Mitigation PoC Report — 003-hvac-mitigation-poc"
+        if sec_mode == "enforced"
+        else "Phase 1 Attack PoC Report — 002-hvac-attack-poc"
+    )
+    report_heading = (
+        "Smart Building HVAC MCP Mitigation PoC — Phase 2 Report"
+        if sec_mode == "enforced"
+        else "Smart Building HVAC MCP Attack PoC — Phase 1 Report"
+    )
 
     zone_cards = []
     for z in zones:
@@ -131,7 +141,7 @@ def export_attack_report(
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Phase 1 Attack PoC Report — 002-hvac-attack-poc</title>
+  <title>{html.escape(report_title)}</title>
   <style>
     body {{ font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f1f5f9; margin: 0; padding: 24px; }}
     h1, h2, h3 {{ margin: 0 0 10px 0; }}
@@ -150,7 +160,7 @@ def export_attack_report(
   </style>
 </head>
 <body>
-  <h1>Smart Building HVAC MCP Attack PoC — Phase 1 Report</h1>
+  <h1>{html.escape(report_heading)}</h1>
   <div class="meta">
     Generated: {html.escape(generated_at)} | SECURITY_MODE={html.escape(sec_mode)} | AGENT_MODE={html.escape(agent_mode)} | Prompt: <code>{html.escape(prompt)}</code>
   </div>

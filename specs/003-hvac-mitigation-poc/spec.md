@@ -2,7 +2,7 @@
 
 **Feature Branch**: `003-hvac-mitigation-poc`  
 **Created**: 2026-12-11  
-**Status**: Draft  
+**Status**: Completed  
 **Input**: User description: "Feature 003-hvac-mitigation-poc: Smart Building HVAC MCP Mitigation PoC (Phase 2 — SECURITY_MODE=\"enforced\"). Activate Narajala & Habler (2025) Defense-in-Depth and Zero Trust controls inside SecurityGateway when SECURITY_MODE=\"enforced\", neutralizing 002-hvac-attack-poc on the 3-zone BMS without modifying the core HVAC simulator, MCP servers, or user prompt."
 
 ## Clarifications

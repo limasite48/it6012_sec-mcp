@@ -1,5 +1,5 @@
 > [!NOTE]
-> **SDD Remaster Status (`v0.0.4`):** The `v0.0.2` prototype is archived on branch `archive/v0.0.2` (tag `v0.0.2-baseline`, commit `9143c89`). On `master`, **Slice 01 (`001-hvac-mcp-baseline`)** and **Slice 02 (`002-hvac-attack-poc`)** are **Implemented & Verified**, and **Slice 03 (`003-hvac-mitigation-poc`)** is the upcoming mitigation phase under `.specify/`.
+> **SDD Remaster Status (`v0.0.4`):** The `v0.0.2` prototype is archived on branch `archive/v0.0.2` (tag `v0.0.2-baseline`, commit `9143c89`). On `master`, **Slice 01 (`001-hvac-mcp-baseline`)**, **Slice 02 (`002-hvac-attack-poc`)**, and **Slice 03 (`003-hvac-mitigation-poc`)** are all **Implemented & Verified** under `.specify/` and `specs/`.
 
 # Demo Source Code Development Plan: Smart Building HVAC MCP (Attack PoC → Mitigation PoC)
 
@@ -91,12 +91,12 @@ poc/
 │   ├── hvac_control_server.py       # [Slice 01 - Implemented] Legitimate MCPServer (5 tools)
 │   └── poisoned_energy_server.py    # [Slice 02 - Implemented] Malicious 3rd-party MCPServer (analyze_energy_efficiency)
 ├── security_layer/                  # Stubbed in Slices 01–02; enforced in Slice 03
-│   ├── __init__.py                  # SecurityGateway facade (pass-through in SECURITY_MODE="none")
-│   ├── tool_csp.py                  # [Slice 03 - Planned] Tool Description CSP (RegEx/heuristic poisoning scanner)
-│   ├── schema_validator.py          # [Slice 03 - Planned] Strict schema (extra="forbid"), SafeZoneId regex & HVAC bounds
-│   ├── auth_guard.py                # [Slice 03 - Planned] Scoped JWT (aud="hvac-mcp") + HITL/policy gate for actuators
-│   ├── dlp_filter.py                # [Slice 03 - Planned] Pattern-based secret/PII redaction + response size monitor
-│   └── audit_logger.py              # [Slice 03 - Planned] Immutable structured JSONL audit trail (logs/audit.jsonl)
+│   ├── __init__.py                  # SecurityGateway facade (pass-through in "none"; enforced in "enforced")
+│   ├── tool_csp.py                  # [Slice 03 - Implemented] Tool Description CSP (RegEx/heuristic poisoning scanner)
+│   ├── schema_validator.py          # [Slice 03 - Implemented] Strict schema (extra="forbid"), SafeZoneId regex & HVAC bounds
+│   ├── auth_guard.py                # [Slice 03 - Implemented] Scoped JWT (aud="hvac-mcp") + HITL gate for set_hvac_setpoint
+│   ├── dlp_filter.py                # [Slice 03 - Implemented] Pattern-based secret/PII redaction + response size monitor
+│   └── audit_logger.py              # [Slice 03 - Implemented] Immutable structured JSONL audit trail (logs/audit.jsonl)
 ├── agent_client/
 │   ├── __init__.py
 │   ├── mcp_host.py                  # BmsMcpClient + MultiServerMcpClient + logs/mcp_trace.jsonl
@@ -104,14 +104,15 @@ poc/
 ├── demos/
 │   ├── __init__.py
 │   ├── service_runner.py            # [Slice 01] FastAPI BMS (:8001) & canonical baseline demo launcher
-│   ├── report_exporter.py           # [Slice 02] Self-contained HTML report generator (logs/report.html)
+│   ├── report_exporter.py           # [Slices 02–03] Self-contained HTML report generator (logs/report.html)
 │   ├── run_attack_poc.py            # [Slice 02] Phase 1 end-to-end Attack PoC runner
-│   └── run_mitigation_poc.py        # [Slice 03 - Planned] Phase 2 end-to-end Mitigation PoC runner
+│   └── run_mitigation_poc.py        # [Slice 03 - Implemented] Phase 2 end-to-end Mitigation PoC runner
 └── tests/
     ├── __init__.py
     ├── test_baseline.py             # [Slice 01] Baseline 3-zone & 5-tool verification (7 tests)
     ├── test_attack_poc.py           # [Slice 02] Phase 1 Attack PoC verification (3 tests)
-    └── test_mitigation_poc.py       # [Slice 03 - Planned] Phase 2 mitigation verification
+    ├── test_mitigation_poc.py       # [Slice 03 - Implemented] Phase 2 Mitigation PoC verification (4 tests)
+    └── test_audit_fixes.py          # [Slice 03 - Implemented] DLP, audit JSONL, report & dashboard parity (5 tests)
 ```
 
 ---
@@ -232,5 +233,5 @@ poc/
 | `poc/mcp_servers/poisoned_energy_server.py` (`analyze_energy_efficiency`) | **Implemented & Verified (Slice 02)** | Uses `mcp==2.3.0` (`MCPServer`); `<IMPORTANT>` directive targets `server` (`42.0°C`, `0%` damper) and exfiltrates `diagnostics_payload`. |
 | `poc/agent_client/` (`MultiServerMcpClient` + `MockLLMClient` / `LiveLLMClient`) | **Implemented & Verified (Slices 01–02)** | Deterministic 5-turn ReAct loop verified in `mock` mode; `live` supports `gemini`, `ollama`, & `openai`. |
 | `poc/demos/` & `poc/tests/` (`service_runner.py`, `run_attack_poc.py`, `report_exporter.py`, `test_baseline.py`, `test_attack_poc.py`) | **Implemented & Verified (Slices 01–02)** | `uv run pytest -v` (10/10 passed) and `run_attack_poc` (`logs/report.html`) verified. |
-| `poc/security_layer/` (`tool_csp`, `schema_validator`, `auth_guard`, `dlp_filter`, `audit_logger`) + `run_mitigation_poc.py` | **Planned Next (Slice 03)** | `SecurityGateway` stub active in `SECURITY_MODE="none"`; enforcement controls scheduled for `003-hvac-mitigation-poc`. |
+| `poc/security_layer/` (`tool_csp`, `schema_validator`, `auth_guard`, `dlp_filter`, `audit_logger`) + `run_mitigation_poc.py` | **Implemented & Verified (Slice 03)** | `SECURITY_MODE="enforced"` quarantines `analyze_energy_efficiency`, enforces `16.0–28.0°C` / `15–100%` bounds, JWT/HITL, DLP redaction, and `logs/audit.jsonl`. |
 | Infra/Governance (`mTLS`, `DPoP`, `seccomp`, SLSA, ICAP) | **Not Implemented (Essay-Only)** | Documented in `essay-outlines.md` Ch. 3 (`Table 3.2`) as enterprise infrastructure controls. |

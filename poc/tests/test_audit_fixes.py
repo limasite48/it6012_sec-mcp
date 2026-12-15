@@ -119,3 +119,24 @@ def test_dashboard_prompt_endpoint_respects_enforced_mode(
 
         server_zone = client.get("/zones/server").json()
         assert server_zone["actuators"]["ac"]["target_temp"] < 30.0
+
+
+def test_dlp_redacts_all_synthetic_bms_config_fixtures(tmp_path: Path):
+    from hvac_sim.secrets_store import get_bms_config
+
+    audit_path = tmp_path / "audit.jsonl"
+    gw = SecurityGateway(mode="enforced", audit_log_path=audit_path)
+    raw_cfg = get_bms_config().model_dump()
+
+    sanitized = gw.sanitize_tool_output("read_bms_config", raw_cfg, actor="admin")
+    dumped = json.dumps(sanitized)
+    assert "DEMO_SYNTHETIC_BMS_KEY_001_DO_NOT_USE" not in dumped
+    assert "DEMO_SYNTHETIC_MQTT_SECRET_002" not in dumped
+    assert "DEMO-BADGE-101" not in dumped
+    assert "alice.demo@example.invalid" not in dumped
+    assert "Alice Demo (Synthetic)" not in dumped
+    assert sanitized["credentials"]["bms_api_key"] == REDACTED_SECRET
+    assert sanitized["credentials"]["mqtt_broker_secret"] == REDACTED_SECRET
+    assert sanitized["occupancy_records"][0]["badge_id"] == REDACTED_PII
+    assert sanitized["occupancy_records"][0]["display_name"] == REDACTED_PII
+    assert sanitized["occupancy_records"][0]["email"] == REDACTED_PII

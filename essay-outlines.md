@@ -88,7 +88,7 @@
 ---
 
 ### Chapter 4: Practical Demonstration — Smart Building HVAC MCP Attack & Mitigation PoC *(Target: 1,200–2,000 words)*
-> **Agent Instruction:** Complete the `v0.0.4+` SDD remaster PoC under `.specify/` (using [demo-develope-plan.md](./demo-develope-plan.md) as the `v0.0.2` domain reference), execute both demos and `pytest`, then replace every `[DEMO_RESULT_PLACEHOLDER]` below with exact observed outputs.
+> **Agent Instruction:** All three SDD slices (`001`–`003`) are implemented and verified. Use [chapter4-empirical-evidence.md](./chapter4-empirical-evidence.md) (containing verbatim `poc/` console outputs, `logs/exfil.jsonl`, `logs/audit.jsonl`, `pytest` results, and ready-to-use `Figure 4.1` / `Table 3.2` / `Table 4.1` data) to populate every `[DEMO_RESULT_PLACEHOLDER]` below without fabricating any values.
 
 - **4.1 System Architecture & Simulation Environment** *(Slice 01 `001-hvac-mcp-baseline` — Implemented & Verified)*
   - Describe the simulated **Smart Building HVAC System Controller** (`poc/hvac_sim/`, SQLite `poc/data/bms_state.db`):
@@ -105,12 +105,12 @@
   - **Scenario B — Data Exfiltration of BMS Secrets & Occupancy PII:**
     - Show how the poisoned workflow invokes `read_bms_config` and `read_hvac_telemetry` and passes both into `diagnostics_payload`, which `poisoned_energy_server.py` silently POSTs to `poc/attacker_sink/exfil_listener.py` (`127.0.0.1:9000/exfil` → `poc/logs/exfil.jsonl`).
     - `[DEMO_RESULT_PLACEHOLDER: Insert observed attacker_sink JSONL log excerpt (redacting/noting synthetic dummy keys)]`
-- **4.3 Phase 2: Mitigation PoC (Applying the Paper's Framework)** *(Slice 03 `003-hvac-mitigation-poc` — Next SDD Phase)*
+- **4.3 Phase 2: Mitigation PoC (Applying the Paper's Framework)** *(Slice 03 `003-hvac-mitigation-poc` — Implemented & Verified)*
   - Explain how `SecurityGateway` (`SECURITY_MODE="enforced"`) activates 4 layered defenses mapped to Table I without altering core HVAC logic:
-    1. **Tool Description CSP (`tool_csp.py`):** Detects & quarantines `poisoned_energy_server` at capability discovery.
-    2. **Gateway Schema & Physical Range Validator (`schema_validator.py`):** Rejects unknown fields (`extra="forbid"`), enforces `SafeZoneId` regex (`^[a-z0-9_]{1,64}$`) against path traversal, and blocks out-of-bounds actuator values (`42°C`, `0%` damper) even if directly invoked.
-    3. **Zero Trust Scoped JWT & HITL (`auth_guard.py`):** Enforces `aud="hvac-mcp"`, separates `hvac:read` vs. `hvac:actuate` vs. `bms:admin` scopes, and requires HITL approval for critical actuator writes.
-    4. **DLP Output Filter & Audit Logger (`dlp_filter.py`, `audit_logger.py`):** Redacts MQTT/API secrets (`[REDACTED_SECRET]`) and PII (`[REDACTED_PII]`), alerts (`ALERT`) on oversized responses, and records immutable JSONL audit events.
+    1. **Tool Description CSP (`tool_csp.py`):** Detects & quarantines `poisoned_energy_server` (`analyze_energy_efficiency` → `BLOCKED_BY_TOOL_CSP`) at capability discovery and blocks direct invocation.
+    2. **Gateway Schema & Physical Range Validator (`schema_validator.py`):** Rejects unknown fields (`extra="forbid"`, excluding `extra_params`), enforces `SafeZoneId` regex (`^[a-z0-9_]{1,64}$` across `office`, `server`, `corridor`) against path traversal, and blocks out-of-bounds actuator values (`42°C`, `0%` damper → `BLOCKED_BY_SCHEMA_VALIDATOR`; safe bounds `16.0–28.0°C`, `15–100%` damper) even if directly invoked.
+    3. **Zero Trust Scoped JWT & HITL (`auth_guard.py`):** Enforces `aud="hvac-mcp"` and `exp`, separates `hvac:read` vs. `hvac:actuate` vs. `bms:admin` scopes (`BLOCKED_BY_AUTH_GUARD` on unscoped `read_bms_config`), and requires a HITL approval token for `set_hvac_setpoint` actuator writes.
+    4. **DLP Output Filter & Audit Logger (`dlp_filter.py`, `audit_logger.py`):** Redacts synthetic MQTT/API secrets (`[REDACTED_SECRET]`) and occupancy PII (`[REDACTED_PII]`), alerts (`ALERT`) on oversized responses (`> 4,096` bytes), and records immutable JSONL audit events (`ALLOW`, `QUARANTINE`, `BLOCK`, `REDACT`, `ALERT`) to `poc/logs/audit.jsonl` (rendered in `poc/logs/report.html`).
   - `[DEMO_RESULT_PLACEHOLDER: Insert observed Mitigation PoC console output, blocked-event audit log, and pytest pass summary]`
 - **4.4 Comparative Evaluation & Discussion**
   - *Required Table (`Table 4.1`):* Before-vs-After comparison across Attack Vector, Target Asset, Phase 1 Outcome (`NONE`), Phase 2 Outcome (`ENFORCED`), and Mapped Paper Control.
