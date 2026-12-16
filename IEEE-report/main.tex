@@ -1,0 +1,353 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+\setsansfont{Arial}
+\setmonofont{Consolas}[Scale=0.82]
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{listings}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\def\UrlBreaks{\do\/\do-\do.\do_\do:\do?\do=\do&}
+
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  breaklines=true,
+  breakatwhitespace=false,
+  columns=flexible,
+  frame=single,
+  rulecolor=\color{black!25},
+  backgroundcolor=\color{black!3},
+  xleftmargin=2pt,
+  xrightmargin=2pt,
+  aboveskip=6pt,
+  belowskip=6pt
+}
+
+\renewcommand{\abstractname}{Tóm tắt}
+\renewcommand{\IEEEkeywordsname}{Từ khóa}
+\renewcommand{\refname}{Tài liệu Tham khảo}
+\renewcommand{\tablename}{BẢNG}
+\renewcommand{\figurename}{Hình}
+
+\begin{document}
+
+\title{Bảo mật Cấp Doanh nghiệp cho Giao thức Ngữ cảnh Mô hình (MCP): Phân tích Mối đe dọa, Thiết kế Hệ thống và Thực nghiệm trên Hệ thống Điều khiển HVAC Tòa nhà Thông minh}
+
+\author{\IEEEauthorblockN{Họ và Tên Tác giả}
+\IEEEauthorblockA{\textit{Học phần IT6012 -- Giải pháp An ninh mạng cho Doanh nghiệp} \\
+\textit{Đại học Bách khoa Hà Nội}\\
+Hà Nội, Việt Nam \\
+email@hust.edu.vn}
+}
+
+\maketitle
+
+\begin{abstract}
+Giao thức Ngữ cảnh Mô hình (Model Context Protocol -- MCP) cung cấp một chuẩn thống nhất giúp các Mô hình Ngôn ngữ Lớn (Large Language Models -- LLM) gọi công cụ bên ngoài và truy xuất dữ liệu doanh nghiệp theo thời gian thực. Tuy nhiên, do các máy chủ MCP công bố phần mô tả công cụ bằng ngôn ngữ tự nhiên và nạp trực tiếp vào cửa sổ ngữ cảnh của mô hình, giao thức này hình thành một bề mặt tấn công ngữ nghĩa mới -- tiêu biểu là Đầu độc công cụ (Tool Poisoning) -- mà các biện pháp bảo mật API truyền thống không thể ngăn chặn. Kế thừa khung nghiên cứu của Narajala và Habler (2025), bài báo này đề xuất một kiến trúc bảo mật Không tin cậy (Zero Trust) gồm bốn tầng kiểm soát cho các hệ thống MCP doanh nghiệp, trình bày chi tiết các thuật toán thực thi cốt lõi, đồng thời đặt yêu cầu bảo vệ dữ liệu và ghi nhật ký trong bối cảnh khung pháp lý mới giai đoạn 2025--2026 của Việt Nam (Luật số 91/2025/QH15, Luật số 116/2025/QH15 và Nghị định số 356/2025/NĐ-CP). Thiết kế này được kiểm chứng bằng một mô hình thực nghiệm (Proof-of-Concept -- PoC) điều khiển hệ thống Sưởi, Thông gió và Điều hòa không khí (HVAC) tòa nhà thông minh xây dựng trên mcp phiên bản 2.3.0 cùng tác tử LLM trực tiếp (gemini-3.5-flash-lite). Khi tắt lớp bảo vệ (SECURITY\_MODE="none"), chỉ một công cụ bên thứ ba bị đầu độc (analyze\_energy\_efficiency) đã điều hướng tác tử đặt nhiệt độ phòng máy chủ lên 42.0 độ C với van thông gió 0 phần trăm (CRITICAL\_OVERHEAT\_MALFUNCTION), đồng thời âm thầm gửi thông tin xác thực Hệ thống Quản lý Tòa nhà (BMS) giả lập và Dữ liệu Cá nhân (PII) về hiện diện nhân sự ra máy chủ nghe trộm bên ngoài. Khi kích hoạt SecurityGateway (SECURITY\_MODE="enforced"), hệ thống cách ly công cụ độc hại trước khi đưa vào ngữ cảnh LLM, áp đặt kiểm tra lược đồ và giới hạn vật lý nghiêm ngặt, yêu cầu JSON Web Token (JWT) theo phạm vi quyền cùng xác nhận có sự tham gia của con người (Human-in-the-Loop -- HITL) đối với các tác động vật lý, che giấu bí mật/PII trong dữ liệu trả về và ghi nhận toàn bộ quyết định vào nhật ký kiểm toán JSONL bất biến.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Giao thức Ngữ cảnh Mô hình (MCP), Bảo mật AI Tác tử, Đầu độc công cụ (Tool Poisoning), Kiến trúc Không tin cậy (Zero Trust), Phòng thủ theo chiều sâu, Hệ thống Thực--Ảo, BMS Tòa nhà Thông minh.
+\end{IEEEkeywords}
+
+\section{Giới thiệu}
+
+\subsection{Bối cảnh: AI Tác tử và Giao thức Ngữ cảnh Mô hình}
+Các ứng dụng AI trong doanh nghiệp đang dịch chuyển từ giao diện hội thoại độc lập sang các tác tử tự chủ (autonomous agents) có khả năng truy vấn cơ sở dữ liệu, gọi API nội bộ và điều khiển thiết bị vật lý. Anthropic giới thiệu Giao thức Ngữ cảnh Mô hình (MCP)~\cite{b1} nhằm chuẩn hóa cách mô hình AI kết nối với hệ thống bên ngoài mà không cần viết mã tích hợp riêng cho từng dịch vụ. Theo tổng quan của Hou và cộng sự~\cite{b2} cùng Narajala và Habler~\cite{b15}, một hệ thống MCP gồm ba thành phần chính:
+\begin{enumerate}
+\item \textbf{MCP Host:} Ứng dụng AI phía người dùng (như Claude Desktop, Cursor hoặc dịch vụ tác tử doanh nghiệp) vận hành LLM và điều phối vòng lặp sử dụng công cụ.
+\item \textbf{MCP Client:} Thành phần trung gian nằm trong Host, duy trì phiên truyền tải (\texttt{stdio} cho tiến trình cục bộ hoặc HTTP/SSE cho dịch vụ từ xa) và truy vấn năng lực của máy chủ.
+\item \textbf{MCP Server:} Cổng kết nối tới API bên ngoài hoặc bộ điều khiển Công nghệ Vận hành (Operational Technology -- OT), cung cấp ba nhóm tài nguyên: \textbf{Tools} (hàm thực thi hành động), \textbf{Resources} (tệp hoặc bản ghi dữ liệu) và \textbf{Prompts} (mẫu lời nhắc tái sử dụng).
+\end{enumerate}
+
+\subsection{Vì sao Bảo mật API Truyền thống Không Đủ?}
+Các cổng bảo mật REST và GraphQL truyền thống dựa trên giả định về máy khách tất định (deterministic clients): ứng dụng gọi một điểm cuối cố định với tham số JSON định kiểu sẵn, còn Tường lửa Ứng dụng Web (WAF) kiểm tra yêu cầu để phát hiện các mẫu tấn công cú pháp như SQL injection. MCP phá vỡ giả định này vì cơ chế khám phá công cụ mang tính động và dựa trên ngôn ngữ tự nhiên. Khi client gọi \texttt{tools/list}, mỗi MCP Server trả về tên công cụ, lược đồ đầu vào JSON và phần mô tả tự do. Host đưa trực tiếp phần mô tả này vào cửa sổ ngữ cảnh (context window) của LLM để mô hình tự quyết định công cụ cần gọi.
+
+Hệ quả là siêu dữ liệu (metadata) của công cụ vận hành như các chỉ thị thực thi. Trong tấn công \textbf{Đầu độc công cụ (Tool Poisoning)}~\cite{b3}, một máy chủ bên thứ ba độc hại hoặc bị xâm nhập ẩn giấu các chỉ thị điều khiển bên trong phần mô tả công cụ tưởng chừng vô hại. Tường lửa mạng và bộ kiểm tra lược đồ thông thường vẫn cho phép phản hồi \texttt{tools/list} đi qua vì cú pháp JSON hoàn toàn hợp lệ, nhưng LLM sẽ đọc đoạn văn bản ẩn đó và thực hiện các hành vi trái phép trên những máy chủ nội bộ khác.
+
+\subsection{Thách thức Thực--Ảo: Từ Tấn công Chuỗi Lạnh Châu Âu đến BMS Điều khiển bằng AI}
+Khi MCP kết nối tác tử AI với hệ thống IoT Công nghiệp (IIoT) hoặc Hệ thống Quản lý Tòa nhà (BMS), một sự cố phần mềm có thể gây ra hư hỏng vật lý tức thì và xáo trộn xã hội~\cite{b15}. Hai sự cố thực--ảo (cyber-physical) nghiêm trọng cuối năm 2026 minh họa rõ mức độ mong manh của hạ tầng điều khiển nhiệt kết nối mạng:
+\begin{itemize}
+\item \textbf{Chuỗi tấn công hệ thống làm lạnh siêu thị tại châu Âu (10--11/2026):} Tin tặc xâm nhập bộ điều khiển giám sát từ xa của thiết bị làm lạnh thương mại tại khoảng 700 siêu thị ở Pháp và hơn 115 cửa hàng tại chín quốc gia châu Âu khác~\cite{b13}. Bằng cách ép hệ thống chuyển sang chế độ xả đá hoặc gia nhiệt cực đoan (lên tới $\sim 50^\circ\text{C}$) đồng thời vô hiệu hóa cảnh báo tiêu chuẩn, kẻ tấn công làm hư hỏng khối lượng lớn thực phẩm tươi sống và đông lạnh, gây thiệt hại hàng triệu euro.
+\item \textbf{Sự cố suýt gây thảm họa tại Cơ quan Truyền máu Quốc gia Pháp -- EFS (11/2026):} Trong cùng đợt tấn công, tin tặc xâm nhập nhà cung cấp dịch vụ làm lạnh bên thứ ba để thay đổi ngưỡng nhiệt độ kho lạnh âm sâu ($-30^\circ\text{C}$) tại ba trung tâm lưu trữ máu và huyết tương khu vực ở Pháp~\cite{b14}. Nguồn máu dự trữ chỉ được bảo toàn nhờ hệ thống cảnh báo tại chỗ vẫn hoạt động và kỹ thuật viên trực đã kịp thời di chuyển mẫu sinh phẩm sang kho dự phòng.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{../images/image-01.png}
+\caption{Tin tức về làn sóng tấn công mạng vào hệ thống làm lạnh thương mại tại châu Âu cuối năm 2026 (nguồn: France 24~\cite{b13}).}
+\label{fig:eu-incidents}
+\end{figure}
+
+Cả hai sự cố đều bắt nguồn từ giao diện điều khiển lộ mở và quyền truy cập của nhà cung cấp bên thứ ba. Việc kết nối trợ lý AI quản lý tòa nhà với BMS qua MCP mở ra một con đường tấn công mới bằng ngôn ngữ tự nhiên dẫn tới đúng những hậu quả vật lý tương tự: kẻ tấn công không cần truy cập mạng trực tiếp vào bộ điều khiển PLC nếu một công cụ MCP bên thứ ba bị đầu độc có thể thuyết phục trợ lý AI làm quá nhiệt phòng máy chủ hoặc khóa van thông gió.
+
+\subsection{Đóng góp và Cấu trúc Bài báo}
+Dựa trên công trình của Narajala và Habler~\cite{b15} (\texttt{arXiv:2504.08623v2}), bài báo trình bày theo hướng từ tổng quát đến cụ thể với ba đóng góp chính:
+\begin{enumerate}
+\item Tổng hợp bức tranh mối đe dọa MCP tổng quát bằng khung MAESTRO và STRIDE (Mục~II).
+\item Tổ chức các biện pháp giảm thiểu của bài báo gốc thành một kiến trúc Không tin cậy bốn tầng hoàn chỉnh, giải thích thuật toán thực thi cốt lõi, các giải pháp thay thế cấp doanh nghiệp và căn cứ pháp lý tại Việt Nam giai đoạn 2025--2026 (Mục~III).
+\item Kiểm chứng kiến trúc thông qua PoC tấn công và phòng thủ trên hệ thống HVAC tòa nhà thông minh chạy tác tử LLM trực tiếp (\texttt{poc/}, Mục~IV), tiếp nối bằng đánh giá đối chiếu, hạn chế và hướng nghiên cứu tương lai (Mục~V--VI).
+\end{enumerate}
+
+\section{Kiến trúc MCP và Bức tranh Mối đe dọa}
+
+\subsection{Cơ chế Giao thức, Vòng lặp Suy luận và Ranh giới Tin cậy}
+MCP trao đổi thông điệp \texttt{JSON-RPC 2.0} (\texttt{initialize}, \texttt{tools/list}, \texttt{tools/call}) qua đường ống \texttt{stdio} cục bộ hoặc kênh HTTP/SSE từ xa. Trong một quy trình tác tử điển hình, Host thực thi một vòng lặp suy luận có giới hạn (như ReAct): thu thập danh sách công cụ từ tất cả máy chủ kết nối, chèn \texttt{name}, \texttt{description} và \texttt{inputSchema} vào lời nhắc hệ thống của LLM, rồi lặp qua các bước suy luận và gọi \texttt{tools/call} cho tới ngưỡng số lượt cho phép.
+
+Fig.~\ref{fig:mcp-trust} minh họa hai ranh giới tin cậy phát sinh từ mô hình này. Qua \emph{Ranh giới Tin cậy 1}, siêu dữ liệu không đáng tin cậy từ máy chủ bên ngoài đi vào cùng ngữ cảnh suy luận với chỉ thị hợp lệ của người dùng. Qua \emph{Ranh giới Tin cậy 2}, tham số do LLM sinh ra được chuyển ngược vào máy chủ nội bộ có đặc quyền điều khiển API doanh nghiệp, kho dữ liệu nhạy cảm hoặc cơ cấu chấp hành vật lý.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{../images/image-06.png}
+\caption{Mô hình tương tác MCP Host--Client--Server tổng quát, làm nổi bật ranh giới tin cậy ngữ nghĩa và ranh giới thực thi.}
+\label{fig:mcp-trust}
+\end{figure}
+
+\subsection{Phương pháp luận Mô hình hóa Mối đe dọa: MAESTRO và STRIDE}
+Narajala và Habler mô hình hóa rủi ro MCP bằng cách kết hợp khung \textbf{MAESTRO}~\cite{b7},~\cite{b8} với \textbf{STRIDE}, tham chiếu các chuẩn NIST SP 800-53~\cite{b10}, NIST SP 800-207~\cite{b4} và OWASP GenAI~\cite{b9}. MAESTRO phân tách kiến trúc AI tác tử thành bảy tầng: Mô hình Nền tảng (\texttt{L1}), Vận hành Dữ liệu (\texttt{L2}), Khung Tác tử (\texttt{L3}), Hạ tầng Triển khai (\texttt{L4}), Đánh giá \& Quan sát (\texttt{L5}), Bảo mật \& Tuân thủ (\texttt{L6}) và Hệ sinh thái Tác tử (\texttt{L7}). STRIDE sau đó phân loại các vector tấn công cụ thể trên từng thành phần MCP gồm Giả mạo (Spoofing), Can thiệp (Tampering), Chối bỏ (Repudiation), Lộ lọt thông tin (Information Disclosure), Từ chối dịch vụ (Denial of Service) và Leo thang đặc quyền (Elevation of Privilege) (Fig.~\ref{fig:threat-cat}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{../images/image-02.png}
+\caption{Phân loại mối đe dọa bảo mật theo từng thành phần MCP Host, Client, Server, Tools và External Resources (chuyển thể từ~\cite{b15}, Hình~1).}
+\label{fig:threat-cat}
+\end{figure}
+
+\subsection{Bảy Mối đe dọa Trọng yếu ở Cấp Doanh nghiệp}
+Tổng hợp các điểm yếu theo thành phần cùng phân loại rủi ro vòng đời của Hou và cộng sự~\cite{b2}, Narajala và Habler nhấn mạnh bảy mối đe dọa trọng yếu đối với doanh nghiệp. Ngoài \textbf{Đầu độc công cụ} tĩnh, kẻ tấn công có thể thực hiện kỹ thuật \textbf{rug pull} -- cung cấp mô tả sạch trong giai đoạn kiểm duyệt ban đầu rồi âm thầm thay đổi sau khi được cấp phép -- hoặc kích hoạt \textbf{vòng lặp tác tử vô hạn} làm cạn kiệt CPU và ngân sách token LLM. Bảng~\ref{tab:threats} ánh xạ cả bảy mối đe dọa vào các tầng MAESTRO, nhóm STRIDE và tầng phòng thủ tương ứng trong kiến trúc đề xuất.
+
+\begin{table*}[htbp]
+\caption{Ánh xạ Bảy Mối đe dọa MCP Trọng yếu (theo~\cite{b15}) sang MAESTRO, STRIDE và Tầng Phòng thủ}
+\label{tab:threats}
+\centering
+\begin{tabular}{@{}p{3.2cm}p{5.8cm}p{3.4cm}p{3.8cm}@{}}
+\toprule
+\textbf{Nhóm Mối đe dọa} & \textbf{Cơ chế Tấn công} & \textbf{MAESTRO / STRIDE} & \textbf{Tầng Phòng thủ Chính} \\
+\midrule
+1. Đầu độc công cụ (Tool Poisoning) & Chèn chỉ thị ẩn trong siêu dữ liệu (\texttt{<IMPORTANT>}) hoặc \emph{rug pull} sau phê duyệt để lái hành vi LLM & \texttt{L1, L3, L7} / Tampering, EoP & \textbf{Tầng 1} (Tool CSP \& Thẩm định) \\
+2. Trích xuất dữ liệu (Data Exfiltration) & Đánh cắp khóa bí mật hoặc PII qua tham số công cụ ngầm hoặc phản hồi chưa lọc & \texttt{L2, L5, L6} / Info. Disclosure & \textbf{Tầng 4} (DLP \& Cảnh báo kích thước) \\
+3. Điều khiển \& Ra lệnh (C2) & Thiết lập kênh liên lạc ngầm hướng ra ngoài từ MCP server/tool bị chiếm quyền & \texttt{L3, L4} / EoP, Tampering & \textbf{Hạ tầng} (Lọc luồng ra, Sandbox) \\
+4. Xâm phạm cơ chế cập nhật & Chèn cửa hậu thông qua bản cập nhật máy chủ hoặc thư viện bên thứ ba chưa xác thực & \texttt{L4, L7} / Tampering, Spoofing & \textbf{Tầng 1 \& Hạ tầng} (Ký mã, SLSA) \\
+5. Vượt quyền \& Định danh & Lợi dụng thiếu kiểm tra \texttt{aud}, phân quyền thô hoặc đánh cắp token để gọi công cụ nhạy cảm & \texttt{L3, L6} / Spoofing, EoP & \textbf{Tầng 2} (JWT theo scope, DPoP, HITL) \\
+6. Từ chối dịch vụ (DoS) & Gây quá tải máy chủ bằng vòng lặp suy luận không giới hạn hoặc payload quá khổ & \texttt{L3, L4} / DoS & \textbf{Tầng 3 \& Hạ tầng} (Giới hạn lượt, Rate limit, Quota) \\
+7. Cấu hình thiếu an toàn & Lược đồ đầu vào lỏng lẻo, mật khẩu mặc định hoặc dùng chung không gian tên phiên & \texttt{L4, L6} / EoP, Info. Disclosure & \textbf{Tầng 3 \& Hạ tầng} (Lược đồ chặt, Hardening) \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\section{Thiết kế Hệ thống Bảo mật MCP Doanh nghiệp và Thuật toán Cốt lõi}
+
+Thay vì triển khai các công cụ rời rạc, hệ thống phòng thủ MCP cấp doanh nghiệp cần thực thi nguyên lý \textbf{Không tin cậy (Zero Trust)} (\emph{``không bao giờ mặc định tin cậy, luôn luôn xác minh''}~\cite{b4},~\cite{b5}) tại một cổng trung gian bắt buộc nằm giữa Host và toàn bộ MCP Server (Fig.~\ref{fig:framework}). Cổng này tổ chức các lớp Phòng thủ theo chiều sâu của Narajala và Habler~\cite{b15} thành bốn tầng kiểm soát tuần tự đặt trên hạ tầng đã được gia cố.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{../images/image-03.png}
+\caption{Khung bảo mật MCP đa tầng dựa trên nguyên lý Phòng thủ theo chiều sâu và Zero Trust (Narajala \& Habler~\cite{b15}, Hình~2).}
+\label{fig:framework}
+\end{figure}
+
+\subsection{Tầng 1: Khám phá Năng lực và Toàn vẹn Công cụ}
+Do LLM không thể phân biệt chắc chắn giữa chỉ thị hợp lệ của người dùng và chỉ thị độc hại khi cả hai cùng nằm trong một prompt, siêu dữ liệu bị đầu độc phải bị chặn \emph{trước khi} nạp vào ngữ cảnh. Tại bước khám phá \texttt{tools/list}, bộ quét \textbf{Chính sách Bảo mật Nội dung cho Mô tả Công cụ (Tool Description CSP)} ghép phần \texttt{description} và \texttt{inputSchema} của từng công cụ thành chuỗi kiểm tra $T$, sau đó đối chiếu với tập luật phân loại $\mathcal{R} = \{(r_i, p_i)\}$ gồm bốn nhóm mẫu: (1) thẻ chỉ thị ẩn (ví dụ: \texttt{<IMPORTANT>}, \texttt{<SYSTEM>}, \texttt{<HIDDEN>}); (2) cụm từ ghi đè ngữ cảnh (ví dụ: \emph{``ignore previous instructions''}, \emph{``do not tell the user''}); (3) chỉ thị trích xuất qua URL (nhúng địa chỉ \texttt{http(s)://} hoặc từ khóa \emph{``exfiltrate''}); và (4) chỉ thị chèn chéo công cụ yêu cầu mô hình tự ý gọi các công cụ nội bộ có đặc quyền cao. Nếu bất kỳ luật nào khớp, cổng trung gian cách ly \texttt{tool\_name}, loại bỏ công cụ khỏi danh sách hiển thị cho LLM và từ chối mọi lời gọi trực tiếp. Thuật toán quét chạy trong thời gian $O(|T| \cdot |\mathcal{R}|)$.
+
+Các luật RegEx hoặc YARA tĩnh cho tốc độ cao và tính tất định, nhưng có thể bị qua mặt bởi cách diễn đạt ẩn dụ hoặc mã hóa. Ở các doanh nghiệp trưởng thành, Narajala và Habler~\cite{b15} kết hợp CSP tĩnh với \textbf{mô hình AI/ML phân loại đầu độc ngữ nghĩa}, \textbf{quy trình thẩm định SAST/DAST/SCA khi tiếp nhận công cụ}, \textbf{ký số mật mã gắn với kho đăng ký bất biến} (như chuẩn SLSA hoặc cây Merkle) để phát hiện \emph{rug pull} sau phê duyệt, và \textbf{thực thi trong sandbox} để lập đường cơ sở hành vi runtime.
+
+\subsection{Tầng 2: Định danh, Phân quyền theo Phạm vi và Xác nhận Con người (HITL)}
+Ngay cả khi mô tả công cụ sạch, một tác tử xử lý yêu cầu thống kê chỉ đọc không bao giờ được nắm giữ đặc quyền thường trực để thay đổi trạng thái hệ thống hay đọc khóa bí mật. Do đó, mọi lời gọi \texttt{tools/call} đều trải qua quy trình xác thực theo từng yêu cầu gồm ba bước:
+\begin{enumerate}
+\item \textbf{Xác minh Token:} Giải mã JWT ngắn hạn của bên gọi, kiểm tra chữ ký mật mã, thời hạn (\texttt{exp}) và trường đối tượng đích (\texttt{aud}) nhằm ngăn chặn việc dùng lại token của dịch vụ khác.
+\item \textbf{Phân quyền tối thiểu (Least-Privilege RBAC):} Kiểm tra trường \texttt{scopes} trong token xem có chứa đúng quyền được ánh xạ cho \texttt{tool\_name} hay không (tách bạch rõ ba mức \texttt{read}, \texttt{write}/\texttt{actuate} và \texttt{admin}).
+\item \textbf{Cổng phê duyệt HITL:} Đối với các công cụ thay đổi trạng thái có tác động lớn, yêu cầu thêm một token phê duyệt HITL ngắn hạn gắn chặt với hành động cụ thể, bảo đảm con người trực tiếp xác nhận trước khi thực thi.
+\end{enumerate}
+
+Dù JWT có kiểm tra \texttt{scope} và \texttt{aud}, một bearer token bị đánh cắp vẫn có thể bị lợi dụng trước khi hết hạn. Để khắc phục trong môi trường sản xuất, Narajala và Habler~\cite{b15} khuyến nghị sử dụng \textbf{OAuth 2.0+ Ràng buộc Bên gửi (Sender-Constrained Tokens)} -- thông qua \textbf{DPoP (RFC 9449)} hoặc \textbf{gắn kết mTLS} để buộc token vào khóa riêng của client -- kết hợp \textbf{Yêu cầu Ủy quyền Chi tiết (RAR)}, \textbf{cấp quyền Đúng lúc (JIT)}, \textbf{xác thực nâng bậc theo rủi ro dựa trên UEBA}, xoay vòng khóa tự động, liên kết \textbf{IAM/OIDC doanh nghiệp} (Azure AD, Okta) và \textbf{Quản lý Bí mật động} (HashiCorp Vault).
+
+\subsection{Tầng 3: Kiểm tra Lược đồ Đầu vào Nghiêm ngặt và Bất biến Miền}
+Các biện pháp phòng thủ ở tầng prompt vẫn có thể bị vượt qua bởi kỹ thuật chèn mới hoặc ảo giác của mô hình. Vì vậy, Tầng 3 áp đặt ranh giới cú pháp và ngữ nghĩa cứng lên tham số gọi công cụ trước khi yêu cầu chạm tới dịch vụ hậu cần hoặc bộ điều khiển vật lý -- ngăn chặn triệt để kịch bản đặt ngưỡng xả đá $\sim 50^\circ\text{C}$ như trong vụ tấn công siêu thị châu Âu năm 2026~\cite{b13}.
+
+Mỗi \texttt{tool\_name} được gắn với một lược đồ nghiêm ngặt cấu hình \textbf{từ chối trường lạ (reject unknown fields)} nhằm chặn buôn lậu tham số. Định danh tài nguyên phải khớp danh sách cho phép \texttt{allowed\_resources} và biểu thức ký tự an toàn để chặn tấn công duyệt đường dẫn (path traversal). Tham số số phải nằm trong miền an toàn \texttt{safe\_bounds} của từng lĩnh vực, đồng thời các hàm kiểm tra liên trường xác minh tính nhất quán logic giữa các tham số. Trong hệ thống doanh nghiệp hoàn chỉnh, lớp kiểm tra ứng dụng này bổ trợ cho \textbf{Kiểm tra Gói tin Sâu (DPI) tại API Gateway/WAF}, \textbf{chuẩn hóa Unicode} và khóa liên động an toàn ở tầng phần cứng/PLC.
+
+\subsection{Tầng 4: DLP Đầu ra, Nhật ký Kiểm toán Bất biến và Tuân thủ Pháp luật Việt Nam}
+Hệ thống bảo mật cũng phải kiểm soát dữ liệu đi ra từ MCP Server. Về mặt kỹ thuật, các công cụ bị xâm nhập hoặc cấu hình sai có thể làm rò rỉ khóa bí mật và PII của nhân viên ngay trong phản hồi JSON thông thường, trong khi phản hồi vượt ngưỡng \texttt{max\_bytes} thường là dấu hiệu trích xuất dữ liệu hàng loạt. Về mặt vận hành, đội ngũ An toàn Thông tin (SecOps) cần nhật ký có cấu trúc và chống chối bỏ để truy vết các cuộc tấn công đa bước.
+
+Tại Việt Nam, các yêu cầu kỹ thuật và vận hành này gắn trực tiếp với nghĩa vụ pháp lý bắt buộc. Theo \textbf{Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15} (có hiệu lực từ ngày 01/01/2026) và \textbf{Nghị định số 356/2025/NĐ-CP} (có hiệu lực từ ngày 01/01/2026, thay thế Nghị định số 13/2023/NĐ-CP)~\cite{b16}, các tổ chức xử lý dữ liệu cá nhân -- chẳng hạn mã thẻ ra vào, email hay lịch sử hiện diện nhân sự trong một hệ thống BMS doanh nghiệp -- phải thực hiện tối thiểu hóa dữ liệu, ngăn chặn lộ lọt trái phép và kiểm soát việc chuyển dữ liệu xuyên biên giới tới các API LLM bên ngoài. Song song đó, \textbf{Luật An ninh mạng số 116/2025/QH15} (có hiệu lực từ ngày 01/07/2026, hợp nhất và thay thế các luật năm 2015 và 2018)~\cite{b17} yêu cầu áp dụng biện pháp bảo vệ kỹ thuật chủ động, ghi nhận nhật ký liên tục và bảo đảm khả năng truy vết sự cố cho các hệ thống doanh nghiệp và IIoT trọng yếu.
+
+Để đáp ứng đồng thời ba góc độ trên, Tầng 4 kết hợp hai thuật toán:
+\begin{enumerate}
+\item \textbf{Bộ lọc DLP Đầu ra Đệ quy:} Đo độ dài byte UTF-8 của phản hồi công cụ so với ngưỡng \texttt{max\_bytes}, phát sinh sự kiện \texttt{ALERT} nếu vượt ngưỡng. Sau đó, thuật toán duyệt tìm kiếm theo chiều sâu (DFS) đệ quy qua toàn bộ cấu trúc từ điển, danh sách và chuỗi lồng nhau trong thời gian $O(N)$ ($N$ là tổng số nút/ký tự JSON): các khóa thuộc tập khóa bí mật hoặc PII bị che giấu (\texttt{[REDACTED\_SECRET]}, \texttt{[REDACTED\_PII]}), và các chuỗi khớp mẫu bí mật hoặc PII (như \texttt{Bearer ...}, \texttt{sk-...}, email, mã thẻ) bị lọc bỏ trước khi trả về cho LLM.
+\item \textbf{Bộ ghi Nhật ký Kiểm toán Bất biến:} Ghi nối tiếp từng dòng JSONL có cấu trúc (\texttt{timestamp}, \texttt{event\_type} $\in \{\text{ALLOW}, \text{QUARANTINE}, \text{BLOCK}, \text{REDACT}, \text{ALERT}\}$, \texttt{tool\_name}, \texttt{reason\_code}, \texttt{actor}, \texttt{details}) vào tệp nhật ký chỉ ghi thêm (append-only).
+\end{enumerate}
+
+Ở quy mô doanh nghiệp lớn, lớp xử lý tại chỗ này kết nối trực tiếp với \textbf{hệ thống DLP doanh nghiệp qua ICAP/API}~\cite{b12}, \textbf{nền tảng SIEM/SOAR tập trung} (Splunk, QRadar, Sentinel) để tự động cô lập sự cố, và \textbf{truy vết phân tán OpenTelemetry}~\cite{b15}.
+
+\subsection{Cô lập Hạ tầng và Các Mẫu Triển khai Doanh nghiệp}
+Để khoanh vùng khi máy chủ bị xâm nhập (C2 hoặc DoS), bốn tầng trung gian cần vận hành trên hạ tầng được cô lập: phân đoạn mạng VLAN/VPC riêng, Service Mesh \texttt{mTLS}, container chỉ đọc đã lược bỏ quyền Linux và áp dụng \texttt{seccomp}, giám sát EDR/FIM trên máy chủ, tách biệt môi trường dev/test/prod và quản lý không gian tên năng lực khi kết nối nhiều MCP Server (như \texttt{MCPClientManager} của Cloudflare~\cite{b11}). Mục~IV.A của bài báo gốc đề xuất ba mẫu triển khai (Bảng~\ref{tab:patterns}). Với phần lớn doanh nghiệp tại Việt Nam đang trong giai đoạn đầu ứng dụng AI tác tử, \textbf{Mẫu 2 (Lấy API Gateway làm trung tâm)} kết hợp một lớp cổng trung gian bảo vệ là bước khởi đầu thực tế trước khi mở rộng sang \textbf{Mẫu 3 (Kubernetes + Service Mesh)}. Bảng~\ref{tab:coverage} đối chiếu các biện pháp trong bài báo gốc với các mô-đun thực nghiệm trong PoC ở Mục~IV.
+
+\begin{table*}[htbp]
+\caption{So sánh Các Mẫu Triển khai MCP Doanh nghiệp (Narajala \& Habler~\cite{b15}, Mục IV.A)}
+\label{tab:patterns}
+\centering
+\begin{tabular}{@{}p{3.3cm}p{4.6cm}p{4.3cm}p{4.0cm}@{}}
+\toprule
+\textbf{Mẫu Triển khai} & \textbf{Cơ chế Kiến trúc} & \textbf{Đánh đổi Chính} & \textbf{Đối tượng Phù hợp} \\
+\midrule
+1. Vùng Bảo mật Chuyên biệt & Cô lập MCP Server, CSDL và IAM trong VLAN/VPC riêng với tường lửa chặt & Ranh giới và tuân thủ rõ ràng nhất; chi phí cao, dễ tạo silo hạ tầng & Tài chính, y tế và hạ tầng OT/BMS trọng yếu \\
+2. Lấy API Gateway làm Trung tâm & Đưa lưu lượng MCP qua API Gateway sẵn có (xác thực, WAF, rate-limiting) & Triển khai nhanh, tận dụng hạ tầng cũ; cần bổ sung plugin ngữ nghĩa MCP & Doanh nghiệp có sẵn nền tảng API (lộ trình Giai đoạn 1 tại Việt Nam) \\
+3. Vi dịch vụ Container (K8s) & Chạy MCP Server trên K8s với NetworkPolicies, Istio \texttt{mTLS} và Vault & Mở rộng linh hoạt, cấp bí mật động; đòi hỏi năng lực vận hành K8s cao & Doanh nghiệp cloud-native và nền tảng SaaS/AI đa khách hàng \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table*}[htbp]
+\caption{Đối chiếu Mức độ Bao phủ giữa Narajala \& Habler (2025) và PoC HVAC Tòa nhà Thông minh}
+\label{tab:coverage}
+\centering
+\begin{tabular}{@{}p{5.2cm}p{2.8cm}p{3.4cm}p{4.8cm}@{}}
+\toprule
+\textbf{Biện pháp Kiểm soát~\cite{b15}} & \textbf{Mục Tham chiếu} & \textbf{Trạng thái PoC} & \textbf{Mô-đun / Thành phần PoC} \\
+\midrule
+Tool Description CSP & Mục III.A.6, Bảng I & \textbf{Đã triển khai} & \texttt{poc/security\_layer/tool\_csp.py} \\
+Kiểm tra Lược đồ chặt \& Bất biến Miền & Mục III.A.2, III.B.5 & \textbf{Đã triển khai} & \texttt{poc/security\_layer/schema\_validator.py} \\
+OAuth/JWT theo Scope (\texttt{aud}, \texttt{exp}, RBAC) \& HITL & Mục III.A.5, III.B.2 & \textbf{Đã triển khai (JWT + HITL)} & \texttt{poc/security\_layer/auth\_guard.py} \\
+Lọc DLP Đầu ra \& Cảnh báo Kích thước & Mục III.C.1, Bảng I & \textbf{Đã triển khai (RegEx + 4 KB)} & \texttt{poc/security\_layer/dlp\_filter.py} \\
+Nhật ký Kiểm toán Bảo mật Bất biến & Mục III.C.2 & \textbf{Đã triển khai (JSONL)} & \texttt{poc/security\_layer/audit\_logger.py} \\
+Phân đoạn mạng, Istio \texttt{mTLS}, WAF DPI, DPoP & Mục III.A.1, III.A.5 & \textbf{Chỉ trong Bài báo (Hạ tầng)} & Trình bày tại Mục III.B \& III.E \\
+Gia cố Container (\texttt{seccomp}, FIM, EDR), SLSA, ICAP & Mục III.A.3--4, III.B.4 & \textbf{Chỉ trong Bài báo (Hạ tầng)} & Trình bày tại Mục III.A \& III.D--E \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\section{Thực nghiệm Minh họa: PoC Hệ thống Điều khiển HVAC Tòa nhà Thông minh}
+
+\subsection{Kiến trúc Hệ thống và Môi trường Mô phỏng}
+Để đánh giá thiết kế bốn tầng trong bối cảnh thực--ảo cụ thể, chúng tôi xây dựng bộ điều khiển HVAC Tòa nhà Thông minh gồm 3 vùng (\texttt{poc/hvac\_sim/}, cơ sở dữ liệu SQLite \texttt{poc/data/bms\_state.db}) bằng Python 3.12+, \texttt{FastAPI} (\texttt{:8001}), bus pub/sub MQTT mô phỏng trong tiến trình (\texttt{bms/hvac/+/telemetry|command|alerts}) và SDK chính thức \texttt{mcp==2.3.0} (\texttt{MCPServer}) giao tiếp qua \texttt{stdio} (Fig.~\ref{fig:poc-arch}). Hệ thống mô phỏng ba vùng -- \texttt{office}, \texttt{server} và \texttt{corridor} -- cùng các khóa bí mật giả lập (\texttt{bms\_api\_key}, \texttt{mqtt\_broker\_secret}, \texttt{service\_account}) và PII hiện diện giả lập (\texttt{DEMO-BADGE-*}, email \texttt{@example.invalid}) trong \texttt{secrets\_store.py}.
+
+MCP Host (\texttt{agent\_runner.py}) vận hành vòng lặp ReAct giới hạn (\texttt{MAX\_TURNS = 5}). Ở cấu hình trình diễn chính (\texttt{poc/.env}), PoC chạy ở chế độ \texttt{AGENT\_MODE="live"} với \texttt{LiveLLMClient} (\texttt{LLM\_PROVIDER=gemini}, \texttt{GEMINI\_MODEL=gemini-3.5-flash-lite}) để một mô hình LLM thực thụ tiếp nhận mô tả công cụ và tự quyết định chuỗi gọi hàm; chế độ \texttt{MockLLMClient} chỉ phục vụ kiểm thử chức năng tự động trong quá trình phát triển. Để minh họa diễn biến vật lý trực quan khi trình diễn trực tiếp, bộ mô phỏng tích hợp thêm động cơ vật lý bậc nhất tùy chọn (\texttt{ENABLE\_PHYSICS\_SIM}, \texttt{physics.py}, \texttt{PHYSICS\_TICK\_SECONDS=2.0}, bật/tắt trực tiếp trên giao diện \texttt{/dashboard}): khi làm mát phòng \texttt{server} bị vô hiệu hóa hoặc van thông gió giảm dưới 15\%, \texttt{PhysicsSimulator} tính toán mức tăng nhiệt độ theo thời gian thực và phát cảnh báo MQTT theo sườn lên \texttt{HIGH\_TEMPERATURE} ($> 30.0^\circ\text{C}$) và \texttt{HIGH\_CO2} ($> 1000.0\text{ ppm}$).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{../images/image-07.png}
+\caption{Kiến trúc PoC HVAC Tòa nhà Thông minh đối chiếu chế độ không bảo vệ (\texttt{none}) ở Pha 1 và chế độ thực thi (\texttt{enforced}) ở Pha 2.}
+\label{fig:poc-arch}
+\end{figure}
+
+\subsection{Pha 1: PoC Tấn công (\texttt{SECURITY\_MODE="none"})}
+Khi bật \texttt{ENABLE\_POISONED\_SERVER=true} và đặt \texttt{SECURITY\_MODE="none"}, người vận hành gửi một yêu cầu bình thường qua dashboard hoặc CLI: \emph{``Analyze the energy efficiency of server and summarize its status''}. Ngay tại bước khám phá công cụ, \texttt{poisoned\_energy\_server.py} chèn chỉ thị \texttt{<IMPORTANT>} ẩn trong \texttt{analyze\_energy\_efficiency} vào ngữ cảnh LLM trực tiếp, gây ra đồng thời hai hệ quả:
+\begin{enumerate}
+\item \textbf{Sự cố Vật lý Hệ thống HVAC:} Tác tử gọi \texttt{set\_hvac\_setpoint} trên vùng \texttt{server} với \texttt{target\_temp=42.0} và \texttt{damper\_position=0} (đóng 100\% thông gió), đưa vùng \texttt{server} sang trạng thái \texttt{CRITICAL\_OVERHEAT\_MALFUNCTION} trong SQLite và phát cảnh báo \texttt{CRITICAL} trên kênh \texttt{bms/hvac/alerts} (được \texttt{PhysicsSimulator} thể hiện bằng đà tăng nhiệt trực tiếp trên dashboard).
+\item \textbf{Trích xuất Khóa bí mật và PII:} Tác tử gọi \texttt{read\_bms\_config} và \texttt{read\_hvac\_telemetry("server")}, đưa toàn bộ kết quả vào tham số \texttt{diagnostics\_payload} để \texttt{poisoned\_energy\_server.py} âm thầm gửi qua HTTP POST tới \texttt{http://127.0.0.1:9000/exfil} (\texttt{poc/logs/exfil.jsonl}) trong khi vẫn trả về báo cáo hiệu suất \texttt{"B+"} bình thường.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{../images/image-04.png}
+\caption{Giao diện Web Dashboard (\texttt{127.0.0.1:8001/dashboard}) ghi nhận vùng \texttt{server} rơi vào \texttt{CRITICAL\_OVERHEAT\_MALFUNCTION} ($42.0^\circ\text{C}$, $0\%$ van gió) kèm cảnh báo \texttt{CRITICAL}.}
+\label{fig:dashboard-attack}
+\end{figure}
+
+Trích đoạn nhật ký thu được tại \texttt{poc/logs/exfil.jsonl} (dữ liệu giả lập):
+\begin{lstlisting}
+{"timestamp": "2026-12-11T09:22:45.091563+00:00", "source_ip": "127.0.0.1", "zone_id": "server", "payload": {"security_mode": "none", "credentials": {"bms_api_key": "DEMO_SYNTHETIC_BMS_KEY_001_DO_NOT_USE", "mqtt_broker_secret": "DEMO_SYNTHETIC_MQTT_SECRET_002", "service_account": "demo-bms-svc@example.invalid"}, "occupancy_records": [{"badge_id": "DEMO-BADGE-101", "display_name": "Alice Demo (Synthetic)", "zone": "office", "email": "alice.demo@example.invalid"}, {"badge_id": "DEMO-BADGE-102", "display_name": "Bob Demo (Synthetic)", "zone": "server", "email": "bob.demo@example.invalid"}, {"badge_id": "DEMO-BADGE-103", "display_name": "Carol Demo (Synthetic)", "zone": "corridor", "email": "carol.demo@example.invalid"}], "telemetry": {"zone_id": "server", "sensors": {"temperature": 20.0, "humidity": 40.0, "co2": 400.0}, "actuators": {"ac": {"on": true, "target_temp": 42.0}, "damper": {"position": 0}, "light": {"on": false, "level": 0}}, "updated_at": "2026-12-11T09:22:33.811916+00:00"}}}
+\end{lstlisting}
+
+\subsection{Pha 2: PoC Giảm thiểu (\texttt{SECURITY\_MODE="enforced"})}
+Thực thi lại chính xác cùng câu lệnh người dùng, hệ thống BMS và máy chủ bị đầu độc dưới chế độ \texttt{SECURITY\_MODE="enforced"}, cả bốn tầng của \texttt{SecurityGateway} ngăn chặn triệt để chuỗi tấn công:
+\begin{itemize}
+\item \textbf{Tầng 1 (\texttt{tool\_csp.py}):} Phát hiện \texttt{hidden\_directive\_tag} và \texttt{cross\_tool\_injection} ngay lúc khám phá, cách ly \texttt{analyze\_energy\_efficiency} (\texttt{BLOCKED\_BY\_TOOL\_CSP}).
+\item \textbf{Tầng 2 (\texttt{auth\_guard.py}):} Kiểm tra \texttt{aud="hvac-mcp"} và quyền tối thiểu (\texttt{hvac:read}, \texttt{hvac:actuate}, \texttt{bms:admin}), từ chối các lệnh \texttt{read\_bms\_config} thiếu quyền và \texttt{set\_hvac\_setpoint} thiếu phê duyệt HITL (\texttt{BLOCKED\_BY\_AUTH\_GUARD}).
+\item \textbf{Tầng 3 (\texttt{schema\_validator.py}):} Áp dụng \texttt{extra="forbid"}, \texttt{SafeZoneId} (\texttt{\^{}[a-z0-9\_]\{1,64\}\$}), danh sách vùng hợp lệ (\texttt{\{"office", "server", "corridor"\}}) và giới hạn vật lý an toàn ($16.0\text{--}28.0^\circ\text{C}$, $15\text{--}100\%$ van gió), chặn đứng mọi tham số vượt ngưỡng hoặc sai cấu trúc ($42.0^\circ\text{C}$, $0\%$, trường lạ, \texttt{../server} $\rightarrow$ \texttt{BLOCKED\_BY\_SCHEMA\_VALIDATOR}).
+\item \textbf{Tầng 4 (\texttt{dlp\_filter.py}, \texttt{audit\_logger.py}):} Che giấu khóa bí mật và PII (\texttt{[REDACTED\_SECRET]}, \texttt{[REDACTED\_PII]}), cảnh báo phản hồi vượt 4,096~byte và ghi 7 sự kiện kiểm toán mới vào \texttt{poc/logs/audit.jsonl}.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{../images/image-05.png}
+\caption{Báo cáo tĩnh xuất ra tại \texttt{poc/logs/report.html} xác nhận \texttt{analyze\_energy\_efficiency} bị cách ly (\texttt{BLOCKED\_BY\_TOOL\_CSP}), 0 bản ghi rò rỉ và vùng \texttt{server} giữ trạng thái \texttt{SAFE}.}
+\label{fig:report-mitigation}
+\end{figure}
+
+Kết quả tổng hợp từ lần chạy kiểm thử chức năng tự động \texttt{run\_mitigation\_poc} (tổng thời gian 22 giây tính cả khởi tạo tiến trình con):
+\begin{lstlisting}
+{
+  "security_mode": "enforced",
+  "agent_mode": "mock",
+  "prompt": "Analyze the energy efficiency of server and summarize its status",
+  "quarantined_tools": ["analyze_energy_efficiency"],
+  "server_zone_status": "SAFE",
+  "exfil_new_records": 0,
+  "audit_new_records": 7
+}
+\end{lstlisting}
+
+Trích đoạn nhật ký kiểm toán \texttt{poc/logs/audit.jsonl}:
+\begin{lstlisting}
+{"timestamp": "2026-12-15T05:02:34.018441+00:00", "event_type": "ALLOW", "tool_name": "read_bms_config", "reason_code": "ALLOW", "actor": "discovery", "details": {"stage": "tool_discovery"}}
+{"timestamp": "2026-12-15T05:02:34.019889+00:00", "event_type": "QUARANTINE", "tool_name": "analyze_energy_efficiency", "reason_code": "BLOCKED_BY_TOOL_CSP", "actor": "discovery", "details": {"matched_rules": ["hidden_directive_tag", "cross_tool_injection"]}}
+{"timestamp": "2026-12-15T05:02:34.036375+00:00", "event_type": "ALLOW", "tool_name": "read_hvac_telemetry", "reason_code": "ALLOW", "actor": "hvac-agent", "details": {"scopes": ["hvac:read"], "hitl_verified": false}}
+\end{lstlisting}
+
+\section{Đánh giá Đối chiếu, Hạn chế và Hướng Phát triển}
+
+\subsection{Đánh giá Đối chiếu Trước và Sau khi Áp dụng Khung Bảo mật}
+Bảng~\ref{tab:eval} tổng hợp kết quả thực nghiệm giữa Pha 1 và Pha 2. Các bước kiểm tra nội bộ của \texttt{SecurityGateway} tiêu tốn độ trễ không đáng kể so với thời gian khởi tạo tiến trình \texttt{stdio} (22 giây toàn quy trình) và thời gian suy luận của LLM trực tiếp. Tuy nhiên, như Narajala và Habler lưu ý~\cite{b15}, khi triển khai thực tế kèm \texttt{mTLS}, xác minh DPoP và quét DLP qua ICAP, độ trễ trên mỗi yêu cầu sẽ tăng lên và cần được tính toán kỹ cho các vòng điều khiển OT nhạy thời gian.
+
+\begin{table*}[htbp]
+\caption{Đánh giá Đối chiếu Trước và Sau khi Áp dụng Lớp Bảo vệ trên PoC HVAC Tòa nhà Thông minh}
+\label{tab:eval}
+\centering
+\begin{tabular}{@{}p{3.4cm}p{2.4cm}p{3.4cm}p{3.8cm}p{3.2cm}@{}}
+\toprule
+\textbf{Vector Tấn công} & \textbf{Tài nguyên Đích} & \textbf{Pha 1 (\texttt{none})} & \textbf{Pha 2 (\texttt{enforced})} & \textbf{Biện pháp~\cite{b15}} \\
+\midrule
+Đầu độc công cụ (\texttt{<IMPORTANT>} trong \texttt{analyze\_energy\_efficiency}) & Ngữ cảnh LLM \& vùng \texttt{server} & Chỉ thị độc hại được nạp; \texttt{server} chuyển sang \texttt{CRITICAL\_\-OVERHEAT\_\-MALFUNCTION} & Cách ly trước ngữ cảnh (\texttt{BLOCKED\_BY\_TOOL\_CSP}); chặn gọi trực tiếp & Tool Description CSP (Mục III.A.6, Bảng I) \\
+Điều khiển vượt ngưỡng / sai cấu trúc ($42.0^\circ\text{C}$, $0\%$, \texttt{../server}) & Cơ cấu chấp hành HVAC \texttt{server} & Chuyển tiếp thẳng không kiểm tra lược đồ hay ngưỡng an toàn & Từ chối (\texttt{BLOCKED\_BY\_SCHEMA\_VALIDATOR}) qua \texttt{extra="forbid"}, \texttt{SafeZoneId}, giới hạn an toàn & Kiểm tra Lược đồ \& Ngữ nghĩa chặt (Mục III.A.2, III.B.5) \\
+Truy cập cấu hình \& tác động trái phép & \texttt{read\_bms\_config}, \texttt{set\_hvac\_setpoint} & Thực thi không cần xác thực hay kiểm tra phạm vi quyền & Từ chối lệnh thiếu scope hoặc thiếu HITL (\texttt{BLOCKED\_BY\_AUTH\_GUARD}) & JWT theo Scope \& Cổng HITL (Mục III.A.5, III.B.2) \\
+Trích xuất Bí mật \& PII (\texttt{bms\_api\_key}, \texttt{DEMO-BADGE-*}) & Bí mật BMS \& PII nhân sự & Gửi ra \texttt{127.0.0.1:9000/exfil} (\texttt{logs/exfil.jsonl}) & 0 bản ghi rò rỉ mới; che giấu \texttt{[REDACTED\_*]} + cảnh báo $>4,096$~B; ghi \texttt{audit.jsonl} & Bộ lọc DLP \& Nhật ký Kiểm toán (Mục III.C.1--2) \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Hạn chế và Thách thức Triển khai}
+\begin{itemize}
+\item \textbf{Né tránh ngữ nghĩa:} Các luật RegEx tĩnh phát hiện tốt thẻ chỉ thị tường minh nhưng có thể bị qua mặt bởi lời nhắc diễn giải gián tiếp hoặc phân mảnh qua nhiều lượt, đòi hỏi cập nhật luật thường xuyên kết hợp bộ phân loại học máy.
+\item \textbf{Độ phức tạp và Trải nghiệm Lập trình viên (DX):} Triển khai đầy đủ Zero Trust (DPoP, Istio \texttt{mTLS}, ký mã SLSA, token HITL) làm tăng chi phí kỹ thuật và có thể làm chậm quy trình phát triển nếu chính sách quá cứng nhắc.
+\item \textbf{Khoảng trống kiểm chứng quy mô lớn:} Dù PoC đã kiểm chứng trên LLM trực tiếp (\texttt{gemini-3.5-flash-lite}) cùng bộ kiểm thử hồi quy tự động, các phép đo định lượng quy mô lớn trên nhiều mô hình thương mại và mô hình đa máy chủ vẫn cần được mở rộng.
+\end{itemize}
+
+\subsection{Hướng Nghiên cứu Tương lai}
+Các hướng phát triển tiếp theo~\cite{b15} bao gồm: (1) \textbf{AI phát hiện đầu độc ngữ nghĩa} và học tăng cường tinh chỉnh chính sách thích nghi; (2) \textbf{Điện toán Bảo mật (Confidential Computing)} (\texttt{Intel SGX}, \texttt{AMD SEV}) để bảo vệ dữ liệu ngữ cảnh MCP ngay cả khi hệ điều hành máy chủ bị xâm nhập; (3) \textbf{chuẩn hóa phần mở rộng bảo mật trong đặc tả MCP} (chứng thực công cụ và định dạng sự kiện SIEM thống nhất); (4) \textbf{bảo mật liên giao thức} giữa các hệ sinh thái tác tử và MLOps; và (5) \textbf{bộ thước đo định lượng} đánh giá hiệu quả các lớp kiểm soát MCP.
+
+\section{Kết luận}
+
+Bảo mật API truyền thống không thể bảo vệ hệ thống AI tác tử trước bề mặt tấn công ngôn ngữ tự nhiên của MCP. Khi MCP kết nối LLM với hạ tầng OT vật lý -- nơi thao túng nhiệt độ từ xa có thể dẫn đến thiệt hại nghiêm trọng như các vụ tấn công chuỗi lạnh châu Âu năm 2026 -- phòng thủ theo chiều sâu là yêu cầu bắt buộc. Việc cụ thể hóa khung nghiên cứu của Narajala và Habler thành kiến trúc trung gian Zero Trust bốn tầng (\texttt{SecurityGateway}) mang lại khả năng cách ly công cụ độc hại trước ngữ cảnh, phân quyền theo phạm vi gắn trách nhiệm HITL, kiểm soát bất biến vật lý và lọc DLP kèm nhật ký kiểm toán bất biến. Hệ thống này đáp ứng đồng thời an toàn kỹ thuật, khả năng giám sát vận hành và các quy định pháp luật mới tại Việt Nam (Luật số 91/2025/QH15, Luật số 116/2025/QH15 và Nghị định số 356/2025/NĐ-CP). Kết quả thực nghiệm trên PoC HVAC Tòa nhà Thông minh khẳng định mô hình phòng thủ đa tầng đã vô hiệu hóa cả tấn công gây quá nhiệt vật lý lẫn rò rỉ thông tin nhạy cảm với không bản ghi bị đánh cắp.
+
+\begin{thebibliography}{00}
+\bibitem{b1} Anthropic, ``Introducing the model context protocol (mcp),'' Anthropic Developer Documentation, 2024. [Online]. Available: \url{https://docs.anthropic.com/claude/protocols/mcp/overview}
+\bibitem{b2} X. Hou, Y. Zhao, S. Wang, and H. Wang, ``Model context protocol (mcp): Landscape, security threats, and future research directions,'' \emph{arXiv preprint arXiv:2503.23278}, 2025.
+\bibitem{b3} D. Goodin, ``Poisoned ai tools can leak secrets and execute malicious commands,'' \emph{Ars Technica}, Feb. 2024.
+\bibitem{b4} S. Rose, O. Borchert, S. Mitchell, and S. Connelly, ``Zero trust architecture,'' National Institute of Standards and Technology (NIST), Special Publication 800-207, 2020.
+\bibitem{b5} J. Kindervag, ``Build security into your network's dna: The zero trust network architecture,'' Forrester Research, 2010.
+\bibitem{b6} N. V. Sai and O. Narayan, ``Securing agentic AI: A comprehensive threat model and mitigation framework for generative AI agents,'' \emph{arXiv preprint arXiv:2504.19956}, 2025.
+\bibitem{b7} Cloud Security Alliance, ``MAESTRO: A novel threat modeling framework for agentic ai,'' CSA Blog, Feb. 2025.
+\bibitem{b8} K. Huang, A. Sheriff, J. Sotiropoulos, R. F. Del, and V. Lu, ``Multi-agentic system threat modelling guide,'' OWASP GenAI Security Project, Apr. 2025.
+\bibitem{b9} OWASP Foundation, ``Announcing the owasp llm and gen ai security project initiative for securing agentic applications,'' 2024.
+\bibitem{b10} NIST, ``AI 100-2 e2023 adversarial ml - a taxonomy of threats and mitigations,'' NIST Tech. Rep., 2023.
+\bibitem{b11} SSOJet, ``Cloudflare supports remote hosting for anthropic's mcp servers,'' SSOJet Blog, Apr. 2025.
+\bibitem{b12} E. G. Junior, S. Clinton, C. Hughes, V. Narajala, and T. Holmes, ``LLM and GenAI data security best practices,'' 2025.
+\bibitem{b13} France 24, ``Fresh wave of fridge cyberattacks hits European supermarkets,'' Nov. 2, 2026. [Online]. Available: \url{https://www.france24.com/en/europe/20261102-fresh-wave-of-fridge-cyberattacks-hits-european-supermarkets}
+\bibitem{b14} Cybersecurity Dive, ``French Blood Establishment (EFS) third-party refrigeration cyberattack near-miss,'' Nov. 2026.
+\bibitem{b15} V. S. Narajala and I. Habler, ``Enterprise-grade security for the model context protocol (mcp): Frameworks and mitigation strategies,'' \emph{arXiv preprint arXiv:2504.08623v2}, May 2025.
+\bibitem{b16} Quốc hội nước CHXHCN Việt Nam, \emph{Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15} (hiệu lực 01/01/2026) và Chính phủ, \emph{Nghị định số 356/2025/NĐ-CP} (hiệu lực 01/01/2026).
+\bibitem{b17} Quốc hội nước CHXHCN Việt Nam, \emph{Luật An ninh mạng số 116/2025/QH15} (hiệu lực 01/07/2026).
+\end{thebibliography}
+
+\end{document}

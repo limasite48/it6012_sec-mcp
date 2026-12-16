@@ -26,3 +26,6 @@ poc/logs/*.html
 .DS_Store
 Thumbs.db
 .vscode/
+
+# LaTeX template
+IEEE-conference-template-062824/
