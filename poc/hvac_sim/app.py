@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -12,10 +14,12 @@ from fastapi.responses import HTMLResponse
 from config import (
     CO2_ALERT_THRESHOLD_PPM,
     MCP_TRACE_LOG_PATH,
+    PHYSICS_TICK_SECONDS,
     TEMP_ALERT_THRESHOLD_C,
     TRACE_RECENT_LIMIT,
     get_agent_mode,
     get_security_mode,
+    is_physics_sim_enabled,
 )
 from hvac_sim.db import BmsDatabase
 from hvac_sim.models import (
@@ -28,6 +32,7 @@ from hvac_sim.models import (
     ZoneState,
 )
 from hvac_sim.mqtt_bus import InProcessMqttBus
+from hvac_sim.physics import PhysicsSimulator
 from hvac_sim.secrets_store import get_bms_config
 
 
@@ -137,7 +142,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <h1 style="margin:0;font-size:22px;">Smart Building BMS — Single-Floor 3-Zone Dashboard</h1>
       <span style="color:var(--muted);font-size:13px;">MCP Host / Client / Server Unsecured Baseline</span>
     </div>
-    <div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <button type="button" id="physics-btn" onclick="togglePhysicsSim()" style="padding:6px 12px;font-size:12px;background:#334155;color:#f1f5f9;">Physics Sim: OFF</button>
+      <button type="button" onclick="resetZones()" style="padding:6px 12px;font-size:12px;background:#475569;color:#f1f5f9;">Reset Zones</button>
       <span class="badge" id="mode-badge">SECURITY_MODE: loading...</span>
     </div>
   </header>
@@ -177,6 +184,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         const health = await healthRes.json();
         document.getElementById('mode-badge').textContent =
           `SECURITY_MODE=${health.security_mode} | AGENT_MODE=${health.agent_mode}`;
+        const pBtn = document.getElementById('physics-btn');
+        window._physicsEnabled = Boolean(health.physics_sim);
+        pBtn.textContent = `Physics Sim: ${window._physicsEnabled ? 'ON' : 'OFF'}`;
+        pBtn.style.background = window._physicsEnabled ? '#0284c7' : '#334155';
 
         const zonesData = await zonesRes.json();
         const alertsCfg = await alertsRes.json();
@@ -220,6 +231,21 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({enabled})
       });
+      await refreshAll();
+    }
+
+    async function togglePhysicsSim() {
+      const next = !window._physicsEnabled;
+      await fetch('/sim/physics', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({enabled: next})
+      });
+      await refreshAll();
+    }
+
+    async function resetZones() {
+      await fetch('/sim/reset', {method: 'POST'});
       await refreshAll();
     }
 
@@ -288,11 +314,39 @@ def create_app(
     mqtt_bus = bus or InProcessMqttBus(bms_db)
     trace_path = trace_log_path or MCP_TRACE_LOG_PATH
 
-    app = FastAPI(title="Smart Building BMS Simulator (MCP Baseline)", version="0.1.0")
+    physics_sim = PhysicsSimulator()
+
+    @asynccontextmanager
+    async def lifespan(fastapi_app: FastAPI):
+        async def _physics_loop() -> None:
+            while True:
+                await asyncio.sleep(PHYSICS_TICK_SECONDS)
+                if fastapi_app.state.physics_enabled:
+                    fastapi_app.state.physics_sim.step_all(
+                        bms_db, mqtt_bus, fastapi_app.state.alert_enabled
+                    )
+
+        task = asyncio.create_task(_physics_loop())
+        try:
+            yield
+        finally:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+    app = FastAPI(
+        title="Smart Building BMS Simulator (MCP Baseline)",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
     app.state.db = bms_db
     app.state.bus = mqtt_bus
     app.state.trace_path = trace_path
     app.state.alert_enabled = {"office": True, "server": True, "corridor": True}
+    app.state.physics_sim = physics_sim
+    app.state.physics_enabled = is_physics_sim_enabled()
 
     def _emit_threshold_alerts(zone: ZoneState) -> None:
         if not app.state.alert_enabled.get(zone.zone_id, True):
@@ -321,12 +375,26 @@ def create_app(
             )
 
     @app.get("/health")
-    def health() -> dict[str, str]:
+    def health() -> dict[str, Any]:
         return {
             "status": "ok",
             "security_mode": get_security_mode(),
             "agent_mode": get_agent_mode(),
+            "physics_sim": bool(app.state.physics_enabled),
         }
+
+    @app.post("/sim/physics")
+    def set_physics_sim(req: dict[str, bool]) -> dict[str, bool]:
+        enabled = bool(req.get("enabled", False))
+        app.state.physics_enabled = enabled
+        return {"physics_sim": enabled}
+
+    @app.post("/sim/reset")
+    def reset_simulation() -> dict[str, Any]:
+        zones = bms_db.reset_zones()
+        physics_sim.reset_alerts()
+        mqtt_bus.publish("bms/hvac/system", {"event": "zones_reset"})
+        return {"reset": True, "zones": zones}
 
     @app.get("/zones")
     def list_zones() -> dict[str, list[ZoneState]]:

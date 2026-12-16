@@ -31,6 +31,7 @@ poc/
 │   ├── db.py                            # Thread-safe SQLite store (data/bms_state.db)
 │   ├── models.py                        # Pydantic schemas for zones, sensors, actuators, and traces
 │   ├── mqtt_bus.py                      # In-process MQTT-style pub/sub (bms/hvac/+/telemetry|command, alerts)
+│   ├── physics.py                       # Opt-in 1st-order live-demo physics sim (ENABLE_PHYSICS_SIM=false)
 │   └── secrets_store.py                 # Strictly synthetic demo credentials & occupancy PII fixtures
 ├── mcp_servers/                         # MCP Servers (mcp==2.3.0 MCPServer over unbuffered stdio)
 │   ├── hvac_control_server.py           # 5 legitimate BMS tools (list/read/setpoint/device/config)
@@ -56,7 +57,8 @@ poc/
     ├── test_baseline.py                 # Slice 01 baseline tests (7 tests)
     ├── test_attack_poc.py               # Slice 02 attack PoC tests (3 tests)
     ├── test_mitigation_poc.py           # Slice 03 mitigation tests (4 tests)
-    └── test_audit_fixes.py              # Slice 03 DLP, audit JSONL, report & dashboard parity (5 tests)
+    ├── test_audit_fixes.py              # Slice 03 DLP, audit JSONL, report & dashboard parity (5 tests)
+    └── test_physics_sim.py              # Opt-in live-demo physics & dashboard reset tests (3 tests)
 ```
 
 ---
@@ -90,7 +92,7 @@ uv sync
 cd d:\_work\_hust\it6012_cybersec-enterprise\it6012_sec-mcp\poc
 uv run pytest -v
 ```
-Expected: **19 passed** (`tests/test_baseline.py` + `tests/test_attack_poc.py` + `tests/test_mitigation_poc.py` + `tests/test_audit_fixes.py`) with exit code `0`.
+Expected: **22 passed** (`tests/test_baseline.py` + `tests/test_attack_poc.py` + `tests/test_mitigation_poc.py` + `tests/test_audit_fixes.py` + `tests/test_physics_sim.py`) with exit code `0`.
 
 ### Run Slice 02 End-to-End Attack PoC (Automated)
 ```powershell
@@ -114,6 +116,7 @@ This runs the exact same prompt and poisoned server with `SECURITY_MODE="enforce
    uv run python -m demos.service_runner --serve
    ```
 3. **Browser**: Open `http://127.0.0.1:8001/dashboard` and submit `"Analyze the energy efficiency of server and summarize its status"`.
+   - *(Optional Live Physics)*: Set `$env:ENABLE_PHYSICS_SIM="true"` (or click **Physics Sim: ON/OFF** in the dashboard header) to watch sensor values drift and trigger edge-triggered alerts in real time; click **Reset Zones** between Phase 1 and Phase 2 demos.
 4. **Export Report**: `uv run python -m demos.report_exporter` → open `poc/logs/report.html`.
 
 ---

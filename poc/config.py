@@ -30,6 +30,18 @@ def is_poisoned_server_enabled() -> bool:
     }
 
 
+def is_physics_sim_enabled() -> bool:
+    return os.getenv("ENABLE_PHYSICS_SIM", "false").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
+PHYSICS_TICK_SECONDS: float = float(os.getenv("PHYSICS_TICK_SECONDS", "2.0"))
+
+
 BMS_HOST: str = os.getenv("BMS_HOST", "127.0.0.1")
 BMS_PORT: int = int(os.getenv("BMS_PORT", "8001"))
 BMS_BASE_URL: str = os.getenv("BMS_BASE_URL", f"http://{BMS_HOST}:{BMS_PORT}")

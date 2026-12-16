@@ -82,6 +82,7 @@ poc/
 │   ├── mqtt_bus.py                  # Lightweight in-process MQTT-style pub/sub topic logger
 │   ├── models.py                    # Pydantic models for zones, actuators, telemetry, traces
 │   ├── secrets_store.py             # Synthetic BMS secrets (bms_api_key, mqtt_broker_secret, occupancy_records)
+│   ├── physics.py                   # [Live-Demo Add-on] Opt-in 1st-order physics tick (ENABLE_PHYSICS_SIM=false)
 │   └── app.py                       # FastAPI REST API (:8001), /dashboard live UI, /traces/recent, /events/recent
 ├── attacker_sink/                   # [Slice 02 - Implemented]
 │   ├── __init__.py
@@ -112,7 +113,8 @@ poc/
     ├── test_baseline.py             # [Slice 01] Baseline 3-zone & 5-tool verification (7 tests)
     ├── test_attack_poc.py           # [Slice 02] Phase 1 Attack PoC verification (3 tests)
     ├── test_mitigation_poc.py       # [Slice 03 - Implemented] Phase 2 Mitigation PoC verification (4 tests)
-    └── test_audit_fixes.py          # [Slice 03 - Implemented] DLP, audit JSONL, report & dashboard parity (5 tests)
+    ├── test_audit_fixes.py          # [Slice 03 - Implemented] DLP, audit JSONL, report & dashboard parity (5 tests)
+    └── test_physics_sim.py          # [Live-Demo Add-on] Opt-in physics sim & /dashboard reset tests (3 tests)
 ```
 
 ---
@@ -234,4 +236,5 @@ poc/
 | `poc/agent_client/` (`MultiServerMcpClient` + `MockLLMClient` / `LiveLLMClient`) | **Implemented & Verified (Slices 01–02)** | Deterministic 5-turn ReAct loop verified in `mock` mode; `live` supports `gemini`, `ollama`, & `openai`. |
 | `poc/demos/` & `poc/tests/` (`service_runner.py`, `run_attack_poc.py`, `report_exporter.py`, `test_baseline.py`, `test_attack_poc.py`) | **Implemented & Verified (Slices 01–02)** | `uv run pytest -v` (10/10 passed) and `run_attack_poc` (`logs/report.html`) verified. |
 | `poc/security_layer/` (`tool_csp`, `schema_validator`, `auth_guard`, `dlp_filter`, `audit_logger`) + `run_mitigation_poc.py` | **Implemented & Verified (Slice 03)** | `SECURITY_MODE="enforced"` quarantines `analyze_energy_efficiency`, enforces `16.0–28.0°C` / `15–100%` bounds, JWT/HITL, DLP redaction, and `logs/audit.jsonl`. |
+| `poc/hvac_sim/physics.py` + `/sim/physics`, `/sim/reset` | **Implemented & Verified (Live-Demo Add-on)** | Opt-in (`ENABLE_PHYSICS_SIM=false` default) 1st-order sensor progression, edge-triggered alerts, and `/dashboard` reset controls (`22/22` `pytest` passing). |
 | Infra/Governance (`mTLS`, `DPoP`, `seccomp`, SLSA, ICAP) | **Not Implemented (Essay-Only)** | Documented in `essay-outlines.md` Ch. 3 (`Table 3.2`) as enterprise infrastructure controls. |

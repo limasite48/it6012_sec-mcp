@@ -195,6 +195,23 @@ class BmsDatabase:
             updated_at=now,
         )
 
+    def reset_zones(self) -> list[ZoneState]:
+        """Reset all 3 zones to their nominal DEFAULT_ZONES sensors and actuators."""
+        now = utc_now_iso()
+        with self._lock, self._connect() as conn:
+            for zone_id, payload in DEFAULT_ZONES.items():
+                conn.execute(
+                    "UPDATE zones SET sensors_json = ?, actuators_json = ?, updated_at = ? WHERE zone_id = ?",
+                    (
+                        json.dumps(payload["sensors"]),
+                        json.dumps(payload["actuators"]),
+                        now,
+                        zone_id,
+                    ),
+                )
+            conn.commit()
+        return self.list_zones()
+
     def record_event(self, topic: str, payload: dict[str, Any]) -> PubSubEvent:
         now = utc_now_iso()
         with self._lock, self._connect() as conn:
