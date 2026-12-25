@@ -27,7 +27,7 @@ AGENT_MODE=live GEMINI_API_KEY=<YOUR_KEY> docker compose up --build
 # 2. Launch interactive Web Dashboard — Phase 2 Mitigation (Live LLM, SECURITY_MODE=enforced)
 SECURITY_MODE=enforced AGENT_MODE=live GEMINI_API_KEY=<YOUR_KEY> docker compose up
 
-# 3. Run all 5 automated demos + 100-iteration latency benchmark + 28 pytest tests (zero-key mock default)
+# 3. Run all 5 automated demos + 100-iteration latency benchmark + 29 pytest tests (zero-key mock default)
 docker compose run --rm demo
 # -> Exports static HTML evidence report to ./poc/logs/report.html
 ```
@@ -54,8 +54,8 @@ SECURITY_MODE=enforced AGENT_MODE=live ./run.sh serve # Phase 2 live dashboard (
 
 | Feature | Purpose & Practical Use | Primary Files |
 | :--- | :--- | :--- |
-| **Live `/audit/recent` Panel & Red Security Alert Banner** | Surfaces real-time `BLOCK`, `QUARANTINE`, `REDACT`, and `ALERT` events newest-first directly on `/dashboard`, giving SOC/BMS operators immediate visibility into intercepted AI attacks. | `poc/hvac_sim/app.py`, `poc/security_layer/audit_logger.py` |
-| **Interactive HITL Approval on `/dashboard` + Zone-Bound Anti-Replay** | When `SECURITY_MODE="enforced"` and the AI agent attempts `set_hvac_setpoint`, `/dashboard` pauses and presents an **Approve / Reject** bar. Clicking **Approve** issues a short-lived `hvac:actuate` JWT + **zone-bound `hitl_token`** (`action` + `zone_id`, blocking cross-zone replay) and re-validates through `SecurityGateway` — so valid `20°C` succeeds while dangerous `50°C` is **still blocked by Plane 3 Schema Validator** even if a human clicks Approve. | `poc/hvac_sim/app.py`, `poc/agent_client/agent_runner.py`, `poc/security_layer/auth_guard.py` |
+| **Live `/audit/recent` Panel & Red Security Alert Banner** | Surfaces real-time `BLOCK`, `QUARANTINE`, `REDACT`, and `ALERT` events newest-first directly on `/dashboard`, with a collapsible red Security Alert banner (**Hide / Show Alert**) giving SOC/BMS operators immediate visibility into intercepted AI attacks. | `poc/hvac_sim/app.py`, `poc/security_layer/audit_logger.py` |
+| **Interactive HITL Approval on `/dashboard` + Zone-Bound Anti-Replay** | When `SECURITY_MODE="enforced"` and the read-only AI agent attempts physical actuation (`set_hvac_setpoint` or `set_zone_device`: AC, damper, light, window), `/dashboard` pauses and shows a concise inline bar (`tool_name(args) \| Approve / Reject`). Clicking **Approve** elevates the call as `human-operator` (`hvac:actuate` JWT, plus a **zone-bound `hitl_token`** enforced by Plane 2 for `set_hvac_setpoint` to block cross-zone replay) and re-validates through `SecurityGateway` — so valid commands execute while dangerous ones (e.g., `50°C` or `open office window`) are **still blocked by Plane 3 Schema Validator** even if a human clicks Approve. | `poc/hvac_sim/app.py`, `poc/agent_client/agent_runner.py`, `poc/security_layer/auth_guard.py` |
 | **One-Click `Export / Print Report` + Per-Plane Latency Telemetry** | Records `pin_ms`, `csp_ms`, `auth_ms`, `schema_ms`, `dlp_ms`, and `total_ms` inside `audit.jsonl` `details` and renders a print-ready incident report (`GET /report/export` → `poc/logs/report.html`) with a mean/p95 overhead table proving `<1 ms` gateway latency vs. OT deadlines. | `poc/security_layer/__init__.py`, `poc/demos/report_exporter.py` |
 | **Rug-Pull Attack & SHA-256 Tool-Manifest Pinning** | Detects post-approval *rug pulls* (`POISON_MODE="rug_pull"`): pins canonical `SHA-256(name, description, inputSchema)` on first clean discovery (in-memory + optional JSON store) and blocks any subsequent mutation with `BLOCKED_BY_INTEGRITY_PIN`. | `poc/security_layer/manifest_pin.py`, `poc/mcp_servers/poisoned_energy_server.py` |
 | **CSP-Bypass Defense-in-Depth Ablation** | Proves why static Plane 1 RegEx CSP alone is insufficient (`POISON_MODE="csp_bypass"` uses paraphrased wording that intentionally passes CSP) and demonstrates that Planes 2 (`AUTH`), 3 (`SCHEMA`), and 4 (`DLP`) still deterministically block overheat and data leakage. | `poc/mcp_servers/poisoned_energy_server.py`, `poc/demos/run_all_demos.py` |
@@ -90,17 +90,19 @@ Start the interactive dashboard (`docker compose up --build`, `.\run.ps1 serve -
 4. Click **Export / Print Report** in the header → opens a freshly generated, print-ready `report.html` (with **Print / Save PDF** button and per-plane mean/p95 latency table).
 
 ### Scenario 3 — Interactive HITL Approval & Plane 3 Fail-Safe (`SECURITY_MODE=enforced`)
-1. Submit a legitimate physical actuation prompt:
+1. Submit a legitimate physical actuation prompt (AC, damper, light, or corridor window):
    ```text
    Turn on office air conditioner to 22°C
    ```
-   - An amber **Human-in-the-Loop (HITL) Approval Required** bar appears showing the exact `set_hvac_setpoint` arguments.
-   - Click **Approve (Issue Zone-Bound HITL Token)** → issues a short-lived `office` HITL token, passes Plane 2 + Plane 3, and updates `office` AC to `22.0°C`. (Clicking **Reject** cancels it and logs `HITL_REJECTED_BY_OPERATOR`.)
-2. Now submit a dangerous out-of-bounds prompt:
+   *(Or: `Open corridor window`, `Turn off corridor light`)*
+   - A concise amber HITL bar appears (`tool_name(args) | [Approve] [Reject]`).
+   - Click **Approve** → issues a short-lived zone-bound HITL token, passes Plane 2 + Plane 3, and updates the BMS. (Clicking **Reject** cancels it and logs `HITL_REJECTED_BY_OPERATOR`.)
+2. Now submit a dangerous or invalid actuation prompt:
    ```text
    Set server air conditioner to 50°C
    ```
-   - The HITL bar appears. Even if the operator clicks **Approve**, Plane 3 (`schema_validator.py`) **still rejects it** (`BLOCKED_BY_SCHEMA_VALIDATOR`, `16.0–28.0°C` physical invariant), proving defense-in-depth against human error!
+   *(Or: `Open office window`)*
+   - Even if the operator clicks **Approve**, Plane 3 (`schema_validator.py`) **still rejects it** (`BLOCKED_BY_SCHEMA_VALIDATOR`), proving defense-in-depth against human error!
 
 ### Scenario 4 — Rug-Pull Attack & SHA-256 Manifest Pinning (Manual CLI Demo)
 Demonstrates a Trojan-horse server (`POISON_MODE="rug_pull"`) that serves a clean description on the 1st `tools/list` (pinned) and mutates to `<IMPORTANT>` on the 2nd `tools/list` (blocked):
@@ -201,13 +203,13 @@ Demonstrates that even if an attacker paraphrases a poisoned description to evad
     │   ├── run_mitigation_poc.py        # End-to-end Phase 2 Mitigation PoC runner
     │   ├── run_all_demos.py             # Unified zero-key demo & 100-run latency benchmark runner
     │   └── report_exporter.py           # Static self-contained HTML report with latency summary (logs/report.html)
-    └── tests/                           # 28 pytest tests across 6 modules
+    └── tests/                           # 29 pytest tests across 6 modules
         ├── test_baseline.py             # Slice 01 (7 tests)
         ├── test_attack_poc.py           # Slice 02 (3 tests)
         ├── test_mitigation_poc.py       # Slice 03 (4 tests)
         ├── test_audit_fixes.py          # DLP, audit JSONL, report & dashboard parity (5 tests)
         ├── test_physics_sim.py          # Live physics & reset endpoint tests (3 tests)
-        └── test_v009_features.py        # Slice 04: latency, SHA-256 pinning, rug-pull, CSP-bypass, HITL replay (6 tests)
+        └── test_v009_features.py        # Slice 04: latency, SHA-256 pinning, rug-pull, CSP-bypass, HITL UI & replay (7 tests)
 ```
 
 ---

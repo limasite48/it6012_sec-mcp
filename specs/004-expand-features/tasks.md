@@ -32,3 +32,10 @@
 - [x] **T5.1** Update `docs/architecture-and-evidence.md` with verbatim `v0.0.9` latency benchmarks, rug-pull & ablation outputs, live-LLM captures, and updated `pytest` baseline.
 - [x] **T5.2** Update `report.md` (canonical English draft) with `v0.0.8` parity (`PhysicsSimulator`, Vietnam legal mapping), `v0.0.9` tables & arguments (latency, Defense-in-Depth ablation, rug-pull SHA-256 pinning, cross-border LLM DLP, HITL risk-tiering, indirect data poisoning), and fix `[6]` + NIST `[10]` citations.
 - [x] **T5.3** Final cleanliness check (`git status`, confirm `poc/.env` is not tracked, confirm all tests pass).
+
+## Post-Testing Refinements (Completed)
+- [x] **T6.1** Remove built-in preset buttons from `/dashboard`; reframe prompts strictly as manual demo scenarios in `README.md`.
+- [x] **T6.2** Sort `/audit/recent` & `/traces/recent` newest-first; add collapsible red Security Alert banner (**Hide / Show Alert**) and one-click `Export / Print Report` (`GET /report/export` → printable `report.html`).
+- [x] **T6.3** Switch all log/DB/report timestamps to local `UTC+7` (`datetime.now().astimezone().isoformat()`, `TZ=ICT-7` in Docker).
+- [x] **T6.4** Fix `mcp==2.3.0` `t.input_schema` forwarding in `mcp_host.py` so live `gemini-3.5-flash-lite` receives exact parameter schemas (`zone_id`, `device`, `state`, etc.).
+- [x] **T6.5** Add concise interactive HITL approval bar (`tool_name(args) | Approve / Reject`) on `/dashboard` for `set_hvac_setpoint` and `set_zone_device` (`POST /hitl/{request_id}/decision`) with Plane 3 fail-safe and automated test (`29/29` passing, `0` warnings).

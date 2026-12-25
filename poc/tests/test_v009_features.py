@@ -218,7 +218,13 @@ def test_interactive_hitl_approve_valid_reject_and_block_oob(
 
     db = BmsDatabase(db_path=tmp_path / "hitl_bms.db")
     bus = InProcessMqttBus(db=db)
-    app = create_app(db=db, bus=bus, trace_log_path=tmp_path / "trace.jsonl")
+    app = create_app(
+        db=db,
+        bus=bus,
+        trace_log_path=tmp_path / "trace.jsonl",
+        audit_log_path=tmp_path / "hitl_audit.jsonl",
+        report_output_path=tmp_path / "hitl_report.html",
+    )
 
     # 1. Valid in-bounds actuation approved by operator -> executes & updates zone
     req_valid = "req_valid_1"

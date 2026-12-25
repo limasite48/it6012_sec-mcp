@@ -6,6 +6,7 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 from pathlib import Path
+import time
 from typing import Any
 import uuid
 
@@ -17,6 +18,7 @@ from config import (
     CO2_ALERT_THRESHOLD_PPM,
     MCP_TRACE_LOG_PATH,
     PHYSICS_TICK_SECONDS,
+    REPORT_HTML_PATH,
     TEMP_ALERT_THRESHOLD_C,
     TRACE_RECENT_LIMIT,
     get_agent_mode,
@@ -266,9 +268,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             window._alertHidden = false;
           }
           bannerText.innerHTML =
-            `<strong>SECURITY ${latestAlert.event_type}:</strong> ` +
-            `<code>${latestAlert.reason_code}</code> on <code>${latestAlert.tool_name}</code> ` +
-            `<span style="color:#fca5a5;">(${latestAlert.timestamp})</span>`;
+            `<strong>SECURITY ${escapeHtml(latestAlert.event_type)}:</strong> ` +
+            `<code>${escapeHtml(latestAlert.reason_code)}</code> on <code>${escapeHtml(latestAlert.tool_name)}</code> ` +
+            `<span style="color:#fca5a5;">(${escapeHtml(latestAlert.timestamp)})</span>`;
           banner.style.display = window._alertHidden ? 'none' : 'flex';
           showBtn.style.display = window._alertHidden ? 'inline-block' : 'none';
         } else {
@@ -336,6 +338,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       await refreshAll();
     });
 
+    function escapeHtml(val) {
+      return String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     function toggleSecurityBanner(show) {
       window._alertHidden = !show;
       document.getElementById('security-alert-banner').style.display = show ? 'flex' : 'none';
@@ -400,15 +411,22 @@ def _read_recent_traces(trace_path: Path, limit: int) -> list[dict[str, Any]]:
     return parsed
 
 
+HITL_PENDING_TTL_SECONDS = 120.0
+
+
 def create_app(
     db: BmsDatabase | None = None,
     bus: InProcessMqttBus | None = None,
     trace_log_path: Path | None = None,
+    audit_log_path: Path | None = None,
+    report_output_path: Path | None = None,
 ) -> FastAPI:
     """Create the FastAPI BMS simulator application."""
     bms_db = db or BmsDatabase()
     mqtt_bus = bus or InProcessMqttBus(bms_db)
     trace_path = trace_log_path or MCP_TRACE_LOG_PATH
+    audit_path = audit_log_path or AUDIT_LOG_PATH
+    report_path = report_output_path or REPORT_HTML_PATH
 
     physics_sim = PhysicsSimulator()
 
@@ -654,18 +672,29 @@ def create_app(
 
     @app.get("/audit/recent")
     def recent_audit(limit: int = Query(default=TRACE_RECENT_LIMIT, ge=1, le=500)) -> dict[str, Any]:
-        return {"events": list(reversed(_read_recent_traces(AUDIT_LOG_PATH, limit=limit)))}
+        return {"events": list(reversed(_read_recent_traces(audit_path, limit=limit)))}
 
     @app.get("/report/export", response_class=HTMLResponse)
     def export_report_endpoint() -> HTMLResponse:
         from demos.report_exporter import export_attack_report
 
         report_file = export_attack_report(
+            output_path=report_path,
             db_path=bms_db.db_path,
             trace_path=trace_path,
-            audit_path=AUDIT_LOG_PATH,
+            audit_path=audit_path,
         )
         return HTMLResponse(content=report_file.read_text(encoding="utf-8"))
+
+    def _prune_pending_hitl() -> None:
+        now = time.time()
+        expired = [
+            rid
+            for rid, rec in app.state.pending_hitl.items()
+            if (now - float(rec.get("created_at", now))) > HITL_PENDING_TTL_SECONDS
+        ]
+        for rid in expired:
+            app.state.pending_hitl.pop(rid, None)
 
     def _unwrap_exception(exc: BaseException) -> str:
         if isinstance(exc, BaseExceptionGroup):
@@ -678,13 +707,16 @@ def create_app(
         from agent_client.agent_runner import run_agent_prompt
 
         try:
+            _prune_pending_hitl()
             result = await run_agent_prompt(req.prompt, trace_path=trace_path)
             pending = result.get("pending_hitl")
             if isinstance(pending, dict):
                 req_id = uuid.uuid4().hex[:10]
-                pending_record = dict(pending, request_id=req_id)
+                pending_record = dict(pending, request_id=req_id, created_at=time.time())
                 app.state.pending_hitl[req_id] = pending_record
-                result["pending_hitl"] = pending_record
+                result["pending_hitl"] = {
+                    k: v for k, v in pending_record.items() if k != "created_at"
+                }
             return AgentPromptResponse(**result)
         except Exception as exc:
             raise HTTPException(status_code=502, detail=_unwrap_exception(exc)) from exc
@@ -694,11 +726,12 @@ def create_app(
         from security_layer import SecurityGateway
         from security_layer.auth_guard import issue_hitl_token, issue_synthetic_jwt
 
+        _prune_pending_hitl()
         pending = app.state.pending_hitl.pop(request_id, None)
         if pending is None:
             raise HTTPException(status_code=404, detail=f"Unknown or expired HITL request: {request_id}")
 
-        gw = SecurityGateway(mode="enforced", audit_log_path=AUDIT_LOG_PATH)
+        gw = SecurityGateway(mode="enforced", audit_log_path=audit_path)
         tool_name = str(pending.get("tool_name", "set_hvac_setpoint"))
         arguments = dict(pending.get("arguments") or {})
         zone_id = str(arguments.get("zone_id") or "")

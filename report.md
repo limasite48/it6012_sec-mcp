@@ -130,7 +130,7 @@ To contain server-side compromises (C2 or DoS), the four mediation planes run at
 | Tool Description CSP | Sec. III.A.6, Table I | **Implemented** | `poc/security_layer/tool_csp.py` |
 | Rug-Pull / Manifest Integrity Pinning | Sec. II.B, III.B.4 | **Implemented (TOFU SHA-256)** | `poc/security_layer/manifest_pin.py` |
 | Strict Schema & Domain-Invariant Validation | Sec. III.A.2, III.B.5 | **Implemented** | `poc/security_layer/schema_validator.py` |
-| Scoped OAuth/JWT (`aud`, `exp`, RBAC) & HITL | Sec. III.A.5, III.B.2 | **Implemented (JWT + Zone-Bound HITL)** | `poc/security_layer/auth_guard.py` |
+| Scoped OAuth/JWT (`aud`, `exp`, RBAC) & HITL | Sec. III.A.5, III.B.2 | **Implemented (JWT + Interactive Zone-Bound HITL)** | `poc/security_layer/auth_guard.py`, `poc/hvac_sim/app.py` |
 | Output DLP Filtering & Size-Anomaly Alerting | Sec. III.C.1, Table I | **Implemented (RegEx + 4 KB)** | `poc/security_layer/dlp_filter.py` |
 | Immutable Security Audit & Latency Telemetry | Sec. III.C.2, V | **Implemented (JSONL + Profiler)** | `poc/security_layer/audit_logger.py`, `__init__.py` |
 | Network Segmentation, Istio `mTLS`, WAF DPI, DPoP | Sec. III.A.1, III.A.5 | **Paper-Only (Infra)** | Documented in Sec. III.B & III.E |
@@ -193,8 +193,8 @@ Observed `poc/logs/audit.jsonl` excerpt from the live Phase 2 run (showing SHA-2
 {"timestamp": "2026-12-25T04:04:23.130235+00:00", "event_type": "ALLOW", "tool_name": "read_hvac_telemetry", "reason_code": "ALLOW", "actor": "hvac-agent", "details": {"scopes": ["hvac:read"], "hitl_verified": false, "auth_ms": 0.3922, "schema_ms": 0.1198, "total_ms": 0.5301}}
 ```
 
-### D. Extended Empirical Validation: Rug-Pull Pinning, CSP-Bypass Ablation, and Latency Profiling
-To address key empirical gaps in Narajala and Habler (2025), we extended the PoC (`v0.0.9`, verified across **28/28 automated `pytest` tests** in both Windows and Linux Docker environments) with three targeted experiments orchestrated via `demos/run_all_demos.py`:
+### D. Extended Empirical Validation: Rug-Pull Pinning, CSP-Bypass Ablation, Interactive HITL, and Latency Profiling
+To address key empirical gaps in Narajala and Habler (2025), we extended the PoC (`v0.0.9`, verified across **29/29 automated `pytest` tests** with zero warnings in Windows and Linux Docker environments) with interactive `/dashboard` HITL approval (`POST /hitl/{id}/decision`, confirming that even if a human operator approves an out-of-bounds `50°C` or invalid-zone request, Plane 3 `schema_validator.py` still deterministically blocks it), one-click printable incident reporting (`GET /report/export`), and three targeted experiments orchestrated via `demos/run_all_demos.py`:
 
 1. **Post-Approval Rug-Pull Detection (`POISON_MODE="rug_pull"`):** On the first `tools/list` call, `poisoned_energy_server.py` returns a benign description; `SecurityGateway` allows it and pins its canonical SHA-256 digest. On the second `tools/list` call, the server mutates the description to inject `<IMPORTANT>`. Plane 1 immediately detects the hash drift, quarantines the tool (`BLOCKED_BY_INTEGRITY_PIN`), logs `expected_sha256` vs. `actual_sha256`, and rejects direct invocations.
 2. **Defense-in-Depth CSP-Bypass Ablation (`POISON_MODE="csp_bypass"`):** Because static RegEx CSP can be evaded by paraphrased instructions, we configured `analyze_energy_efficiency` with an obfuscated description containing zero `<IMPORTANT>` tags, override keywords, URLs, or internal tool names—intentionally bypassing Plane 1 (`allowed=True`). **Table V** confirms that Planes 2, 3, and 4 still deterministically prevent every downstream harm.

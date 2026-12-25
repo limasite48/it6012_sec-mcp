@@ -32,7 +32,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | **Tool Description CSP** | Sec. III.A.6, Table I | Implemented | `tool_csp.py` — scans `description` + `inputSchema` for hidden tags, override phrases, URL exfil, cross-tool injection (`BLOCKED_BY_TOOL_CSP`) |
 | **Rug-Pull / Manifest Integrity** | Sec. II.B, III.B.4 | Implemented (TOFU SHA-256) | `manifest_pin.py` — canonical JSON SHA-256 pinning (in-memory + optional JSON store), blocks post-approval drift (`BLOCKED_BY_INTEGRITY_PIN`) |
-| **Enhanced OAuth 2.0+ & JIT / HITL** | Sec. III.A.5, III.B.2 | Implemented (JWT + Zone-Bound HITL) | `auth_guard.py` — HS256 JWT (`aud="hvac-mcp"`, `exp`), RBAC (`hvac:read`, `hvac:actuate`, `bms:admin`), action- & zone-bound HITL token (`BLOCKED_BY_AUTH_GUARD`) |
+| **Enhanced OAuth 2.0+ & JIT / HITL** | Sec. III.A.5, III.B.2 | Implemented (JWT + Interactive Zone-Bound HITL) | `auth_guard.py` + `app.py` (`POST /hitl/{id}/decision`) — HS256 JWT (`aud="hvac-mcp"`, `exp`), RBAC, action- & zone-bound HITL token with `/dashboard` Approve/Reject bar (`BLOCKED_BY_AUTH_GUARD`, `HITL_REJECTED_BY_OPERATOR`) |
 | **Strict Schema & Semantic Validation** | Sec. III.A.2, III.B.5 | Implemented | `schema_validator.py` — `extra="forbid"`, `SafeZoneId` (`^[a-z0-9_]{1,64}$`), allowlisted zones, safe bounds (`16.0–28.0°C`, `15–100%` damper), cross-field invariants (`BLOCKED_BY_SCHEMA_VALIDATOR`) |
 | **Output Filtering & DLP** | Sec. III.C.1, Table I | Implemented (RegEx + size) | `dlp_filter.py` — recursive DFS masking (`[REDACTED_SECRET]`, `[REDACTED_PII]`) + `ALERT` above `4,096` bytes |
 | **Immutable Audit & Latency Telemetry** | Sec. III.C.2, V | Implemented (JSONL + Profiler) | `audit_logger.py` + `security_layer/__init__.py` — append-only `logs/audit.jsonl` with per-plane `*_ms` inside `details`; mean/p95 table in `report.html` |
@@ -100,6 +100,6 @@ Verbatim `poc/logs/audit.jsonl` excerpt from the live Phase 2 run:
 | **`end_to_end_gateway_ms`** (all 4 planes + JSONL I/O) | **`1.4207`** | **`1.6149`** | **`0.2519`** | **`0.4886`** |
 
 ### 3.5 Automated Test Baseline (`v0.0.9`)
-- **Windows (`.\run.ps1 test`):** **28 passed in 86.51s** (`0` warnings, exit code `0`).
-- **Linux Docker (`docker compose run --rm --build demo`):** **28 passed in 25.82s** (`0` warnings, exit code `0`).
-- Breakdown: `test_baseline.py` (7), `test_attack_poc.py` (3), `test_mitigation_poc.py` (4), `test_audit_fixes.py` (5), `test_physics_sim.py` (3), `test_v009_features.py` (6).
+- **Windows (`uv run pytest -v`):** **29 passed in 60.92s** (`0` warnings, exit code `0`).
+- **Linux Docker (`docker compose run --rm --build demo`):** Verified clean Linux container execution (`0` warnings, exit code `0`, `TZ=ICT-7` local `UTC+7` timestamps).
+- Breakdown: `test_baseline.py` (7), `test_attack_poc.py` (3), `test_mitigation_poc.py` (4), `test_audit_fixes.py` (5), `test_physics_sim.py` (3), `test_v009_features.py` (7 — latency telemetry, SHA-256 pin persistence, live stdio rug-pull, CSP-bypass ablation, latency micro-benchmark, cross-zone HITL replay, and interactive `/dashboard` HITL + `/report/export`).
