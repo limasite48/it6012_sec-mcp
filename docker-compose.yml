@@ -4,6 +4,7 @@ services:
   #   Phase 1 (Attack):     docker compose up --build
   #   Phase 2 (Mitigation): SECURITY_MODE=enforced docker compose up
   bms:
+    image: hvac-mcp-poc:v0.0.9
     build: .
     ports:
       - "8001:8001"
@@ -24,6 +25,7 @@ services:
   # One-command zero-key verification suite (Phase 1, Phase 2, Rug-Pull, CSP-Bypass, 100-run Latency Benchmark + pytest)
   # Usage: docker compose run --rm demo
   demo:
+    image: hvac-mcp-poc:v0.0.9
     build: .
     profiles: ["demo"]
     environment:

@@ -33,3 +33,6 @@ IEEE-conference-template-062824/
 #
 .specify/
 .agents/skills/
+
+# Local Google Drive submission staging folder
+_submit/
