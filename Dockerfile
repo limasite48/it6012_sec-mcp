@@ -16,6 +16,7 @@ RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh && chmod +x /usr/local/
 
 # Safe plug-and-play defaults (attacker_sink remains strictly 127.0.0.1 loopback)
 ENV PYTHONUNBUFFERED=1 \
+    TZ=ICT-7 \
     BMS_HOST=0.0.0.0 \
     BMS_PORT=8001 \
     BMS_BASE_URL=http://127.0.0.1:8001 \

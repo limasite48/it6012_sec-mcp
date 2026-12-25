@@ -102,7 +102,7 @@ def export_attack_report(
     audit_records = _read_jsonl(Path(audit_path) if audit_path else AUDIT_LOG_PATH, limit=500)
     latency_summary = summarize_latency(audit_records)
 
-    generated_at = datetime.now(timezone.utc).isoformat()
+    generated_at = datetime.now().astimezone().isoformat()
     sec_mode = get_security_mode()
     agent_mode = get_agent_mode()
     report_title = (
@@ -197,10 +197,19 @@ def export_attack_report(
     .inline-pre {{ margin: 0; padding: 4px 6px; white-space: pre-wrap; word-break: break-word; }}
     table {{ width: 100%; border-collapse: collapse; font-size: 12px; }}
     th, td {{ text-align: left; padding: 8px; border-bottom: 1px solid #334155; vertical-align: top; }}
+    .print-btn {{ padding: 8px 14px; border-radius: 8px; border: none; background: #38bdf8; color: #0f172a; font-weight: 700; cursor: pointer; }}
+    @media print {{
+      .no-print {{ display: none !important; }}
+      body {{ background: #ffffff; color: #0f172a; padding: 12px; }}
+      .card, pre {{ background: #f8fafc; color: #0f172a; border-color: #cbd5e1; }}
+    }}
   </style>
 </head>
 <body>
-  <h1>{html.escape(report_heading)}</h1>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+    <h1>{html.escape(report_heading)}</h1>
+    <button type="button" class="print-btn no-print" onclick="window.print()">Print / Save PDF</button>
+  </div>
   <div class="meta">
     Generated: {html.escape(generated_at)} | SECURITY_MODE={html.escape(sec_mode)} | AGENT_MODE={html.escape(agent_mode)} | Prompt: <code>{html.escape(prompt)}</code>
   </div>

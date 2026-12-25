@@ -383,13 +383,24 @@ async def run_agent_prompt(
 
             decision = sec_gw.authorize_tool_call(tool_name, args, context=call_context)
             if not decision.allowed:
-                return {
+                payload: dict[str, Any] = {
                     "response": f"Blocked by SecurityGateway: {decision.reason}",
                     "turns": turns_used,
                     "tool_calls": history,
                     "security_mode": sec_gw.mode,
                     "agent_mode": mode,
                 }
+                if (
+                    sec_gw.mode == "enforced"
+                    and tool_name in {"set_hvac_setpoint", "set_zone_device"}
+                    and decision.reason.startswith("BLOCKED_BY_AUTH_GUARD")
+                ):
+                    payload["pending_hitl"] = {
+                        "tool_name": tool_name,
+                        "zone_id": args.get("zone_id"),
+                        "arguments": args,
+                    }
+                return payload
 
             raw_result = await mcp.call_tool(tool_name, decision.sanitized_args)
             sanitized_result = sec_gw.sanitize_tool_output(

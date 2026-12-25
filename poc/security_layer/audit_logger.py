@@ -13,7 +13,7 @@ VALID_EVENT_TYPES = frozenset({"ALLOW", "QUARANTINE", "BLOCK", "REDACT", "ALERT"
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now().astimezone().isoformat()
 
 
 class AuditLogger:

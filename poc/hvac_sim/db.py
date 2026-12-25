@@ -56,7 +56,7 @@ DEFAULT_ZONES: dict[str, dict[str, Any]] = {
 
 
 def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now().astimezone().isoformat()
 
 
 class BmsDatabase:

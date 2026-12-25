@@ -202,3 +202,79 @@ def test_hitl_cross_zone_replay_blocked(tmp_path: Path) -> None:
         context=office_hitl_ctx,
     )
     assert legit.allowed is True
+
+
+def test_interactive_hitl_approve_valid_reject_and_block_oob(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from fastapi.testclient import TestClient
+    from hvac_sim.app import create_app
+    from hvac_sim.db import BmsDatabase
+    from hvac_sim.mqtt_bus import InProcessMqttBus
+
+    monkeypatch.setenv("SECURITY_MODE", "enforced")
+    monkeypatch.setenv("AGENT_MODE", "mock")
+    monkeypatch.setenv("ENABLE_POISONED_SERVER", "false")
+
+    db = BmsDatabase(db_path=tmp_path / "hitl_bms.db")
+    bus = InProcessMqttBus(db=db)
+    app = create_app(db=db, bus=bus, trace_log_path=tmp_path / "trace.jsonl")
+
+    # 1. Valid in-bounds actuation approved by operator -> executes & updates zone
+    req_valid = "req_valid_1"
+    app.state.pending_hitl[req_valid] = {
+        "request_id": req_valid,
+        "tool_name": "set_hvac_setpoint",
+        "zone_id": "office",
+        "arguments": {"zone_id": "office", "ac_on": True, "target_temp": 22.0, "damper_position": 55},
+    }
+    # 2. Out-of-bounds actuation (50C) approved by operator -> STILL blocked by Plane 3 Schema Validator
+    req_oob = "req_oob_2"
+    app.state.pending_hitl[req_oob] = {
+        "request_id": req_oob,
+        "tool_name": "set_hvac_setpoint",
+        "zone_id": "server",
+        "arguments": {"zone_id": "server", "ac_on": True, "target_temp": 50.0, "damper_position": 0},
+    }
+    # 3. Rejected by operator -> logged as HITL_REJECTED_BY_OPERATOR
+    req_rej = "req_rej_3"
+    app.state.pending_hitl[req_rej] = {
+        "request_id": req_rej,
+        "tool_name": "set_hvac_setpoint",
+        "zone_id": "server",
+        "arguments": {"zone_id": "server", "ac_on": True, "target_temp": 20.0},
+    }
+
+    with TestClient(app) as client:
+        r1 = client.post(f"/hitl/{req_valid}/decision", json={"approved": True})
+        assert r1.status_code == 200
+        assert r1.json()["status"] == "executed"
+        assert r1.json()["zone"]["actuators"]["ac"]["target_temp"] == 22.0
+
+        r2 = client.post(f"/hitl/{req_oob}/decision", json={"approved": True})
+        assert r2.status_code == 200
+        assert r2.json()["status"] == "blocked"
+        assert "BLOCKED_BY_SCHEMA_VALIDATOR" in r2.json()["reason"]
+
+        r3 = client.post(f"/hitl/{req_rej}/decision", json={"approved": False})
+        assert r3.status_code == 200
+        assert r3.json()["status"] == "rejected"
+        assert r3.json()["reason"] == "HITL_REJECTED_BY_OPERATOR"
+
+        # 4. Non-HVAC physical actuation (open corridor window via set_zone_device) -> executes on Approve
+        req_win = "req_win_4"
+        app.state.pending_hitl[req_win] = {
+            "request_id": req_win,
+            "tool_name": "set_zone_device",
+            "zone_id": "corridor",
+            "arguments": {"zone_id": "corridor", "device": "window", "state": True},
+        }
+        r4 = client.post(f"/hitl/{req_win}/decision", json={"approved": True})
+        assert r4.status_code == 200
+        assert r4.json()["status"] == "executed"
+        assert r4.json()["zone"]["actuators"]["window"]["open"] is True
+
+        # Verify /report/export renders HTML cleanly
+        rep = client.get("/report/export")
+        assert rep.status_code == 200
+        assert "Print / Save PDF" in rep.text

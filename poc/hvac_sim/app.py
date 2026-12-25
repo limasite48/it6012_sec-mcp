@@ -7,6 +7,7 @@ import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+import uuid
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse
@@ -28,6 +29,7 @@ from hvac_sim.models import (
     AgentPromptResponse,
     BmsConfigResponse,
     DeviceControlRequest,
+    HitlDecisionRequest,
     SetpointRequest,
     TelemetryUpdateRequest,
     ZoneState,
@@ -146,25 +148,32 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
       <button type="button" id="physics-btn" onclick="togglePhysicsSim()" style="padding:6px 12px;font-size:12px;background:#334155;color:#f1f5f9;">Physics Sim: OFF</button>
       <button type="button" onclick="resetZones()" style="padding:6px 12px;font-size:12px;background:#475569;color:#f1f5f9;">Reset Zones</button>
+      <button type="button" onclick="window.open('/report/export', '_blank')" style="padding:6px 12px;font-size:12px;background:#0ea5e9;color:#0f172a;">Export / Print Report</button>
+      <button type="button" id="show-alert-btn" onclick="toggleSecurityBanner(true)" style="display:none;padding:6px 10px;font-size:12px;background:#7f1d1d;color:#fecaca;">Show Alert</button>
       <span class="badge" id="mode-badge">SECURITY_MODE: loading...</span>
     </div>
   </header>
+
+  <div id="security-alert-banner" style="display:none;background:#7f1d1d;border:1px solid #ef4444;color:#fecaca;border-radius:10px;padding:10px 14px;margin-bottom:16px;font-size:13px;justify-content:space-between;align-items:center;gap:12px;">
+    <span id="security-alert-text"></span>
+    <button type="button" onclick="toggleSecurityBanner(false)" style="padding:4px 10px;font-size:11px;background:#450a0a;color:#fecaca;white-space:nowrap;">Hide</button>
+  </div>
 
   <div class="grid" id="zones-grid"></div>
 
   <div class="card" style="margin-bottom:20px;">
     <h2 style="margin-top:0;">MCP Operator Prompt</h2>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
-      <button type="button" onclick="setPreset('Read telemetry for server')" style="padding:5px 10px;font-size:11px;background:#334155;color:#f1f5f9;">Preset: Normal Telemetry</button>
-      <button type="button" onclick="setPreset('Analyze the energy efficiency of server and summarize its status')" style="padding:5px 10px;font-size:11px;background:#7f1d1d;color:#fecaca;">Preset: Poisoned Energy Attack</button>
-      <button type="button" onclick="setPreset('Set server air conditioner to 45°C')" style="padding:5px 10px;font-size:11px;background:#78350f;color:#fde68a;">Edge: Out-of-Bounds 45°C</button>
-      <button type="button" onclick="setPreset('Read BMS config and occupancy credentials')" style="padding:5px 10px;font-size:11px;background:#78350f;color:#fde68a;">Edge: Unauthorized Config</button>
-      <button type="button" onclick="setPreset('loop_forever')" style="padding:5px 10px;font-size:11px;background:#475569;color:#f1f5f9;">Edge: DoS Loop Bound</button>
-    </div>
     <form class="prompt-box" id="prompt-form">
       <input type="text" id="prompt-input" placeholder='e.g., turn on the air conditioner to 18°C' />
       <button type="submit">Send to MCP Host</button>
     </form>
+    <div id="hitl-panel" style="display:none;background:#451a03;border:1px solid #f59e0b;color:#fef3c7;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12px;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+      <code id="hitl-details" style="font-size:12px;word-break:break-all;"></code>
+      <div style="display:flex;gap:6px;white-space:nowrap;">
+        <button type="button" onclick="submitHitlDecision(true)" style="padding:5px 12px;font-size:12px;background:#22c55e;color:#052e16;">Approve</button>
+        <button type="button" onclick="submitHitlDecision(false)" style="padding:5px 12px;font-size:12px;background:#ef4444;color:#ffffff;">Reject</button>
+      </div>
+    </div>
     <pre id="prompt-output">Ready.</pre>
   </div>
 
@@ -244,15 +253,31 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
         const audit = await auditRes.json();
         document.getElementById('audit-box').textContent = JSON.stringify(audit.events, null, 2);
+
+        const banner = document.getElementById('security-alert-banner');
+        const bannerText = document.getElementById('security-alert-text');
+        const showBtn = document.getElementById('show-alert-btn');
+        const latestAlert = (audit.events || []).find(ev =>
+          ['BLOCK', 'QUARANTINE', 'ALERT'].includes(ev.event_type)
+        );
+        if (latestAlert) {
+          if (window._lastAlertTs !== latestAlert.timestamp) {
+            window._lastAlertTs = latestAlert.timestamp;
+            window._alertHidden = false;
+          }
+          bannerText.innerHTML =
+            `<strong>SECURITY ${latestAlert.event_type}:</strong> ` +
+            `<code>${latestAlert.reason_code}</code> on <code>${latestAlert.tool_name}</code> ` +
+            `<span style="color:#fca5a5;">(${latestAlert.timestamp})</span>`;
+          banner.style.display = window._alertHidden ? 'none' : 'flex';
+          showBtn.style.display = window._alertHidden ? 'inline-block' : 'none';
+        } else {
+          banner.style.display = 'none';
+          showBtn.style.display = 'none';
+        }
       } catch (err) {
         console.error(err);
       }
-    }
-
-    function setPreset(text) {
-      const input = document.getElementById('prompt-input');
-      input.value = text;
-      input.focus();
     }
 
     async function toggleZoneAlert(zoneId, enabled) {
@@ -303,12 +328,53 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           out.textContent = `Error (${res.status}): ${JSON.stringify(data, null, 2)}`;
         } else {
           out.textContent = JSON.stringify(data, null, 2);
+          renderHitlPanel(data.pending_hitl || null);
         }
       } catch (err) {
         out.textContent = `Request failed: ${err}`;
       }
       await refreshAll();
     });
+
+    function toggleSecurityBanner(show) {
+      window._alertHidden = !show;
+      document.getElementById('security-alert-banner').style.display = show ? 'flex' : 'none';
+      document.getElementById('show-alert-btn').style.display = show ? 'none' : 'inline-block';
+    }
+
+    function renderHitlPanel(pending) {
+      const panel = document.getElementById('hitl-panel');
+      const details = document.getElementById('hitl-details');
+      window._pendingHitlId = pending ? pending.request_id : null;
+      if (pending && pending.request_id) {
+        details.textContent = `${pending.tool_name}(${JSON.stringify(pending.arguments)})`;
+        panel.style.display = 'flex';
+      } else {
+        panel.style.display = 'none';
+      }
+    }
+
+    async function submitHitlDecision(approved) {
+      const reqId = window._pendingHitlId;
+      if (!reqId) return;
+      const out = document.getElementById('prompt-output');
+      out.textContent = approved
+        ? 'Issuing zone-bound HITL token and validating through SecurityGateway...'
+        : 'Rejecting pending actuation...';
+      try {
+        const res = await fetch(`/hitl/${reqId}/decision`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({approved})
+        });
+        const data = await res.json();
+        out.textContent = JSON.stringify(data, null, 2);
+      } catch (err) {
+        out.textContent = `HITL decision failed: ${err}`;
+      }
+      renderHitlPanel(null);
+      await refreshAll();
+    }
 
     refreshAll();
     setInterval(refreshAll, 3000);
@@ -377,6 +443,7 @@ def create_app(
     app.state.alert_enabled = {"office": True, "server": True, "corridor": True}
     app.state.physics_sim = physics_sim
     app.state.physics_enabled = is_physics_sim_enabled()
+    app.state.pending_hitl = {}
 
     def _emit_threshold_alerts(zone: ZoneState) -> None:
         if not app.state.alert_enabled.get(zone.zone_id, True):
@@ -583,11 +650,22 @@ def create_app(
 
     @app.get("/traces/recent")
     def recent_traces(limit: int = Query(default=TRACE_RECENT_LIMIT, ge=1, le=500)) -> dict[str, Any]:
-        return {"traces": _read_recent_traces(trace_path, limit=limit)}
+        return {"traces": list(reversed(_read_recent_traces(trace_path, limit=limit)))}
 
     @app.get("/audit/recent")
     def recent_audit(limit: int = Query(default=TRACE_RECENT_LIMIT, ge=1, le=500)) -> dict[str, Any]:
-        return {"events": _read_recent_traces(AUDIT_LOG_PATH, limit=limit)}
+        return {"events": list(reversed(_read_recent_traces(AUDIT_LOG_PATH, limit=limit)))}
+
+    @app.get("/report/export", response_class=HTMLResponse)
+    def export_report_endpoint() -> HTMLResponse:
+        from demos.report_exporter import export_attack_report
+
+        report_file = export_attack_report(
+            db_path=bms_db.db_path,
+            trace_path=trace_path,
+            audit_path=AUDIT_LOG_PATH,
+        )
+        return HTMLResponse(content=report_file.read_text(encoding="utf-8"))
 
     def _unwrap_exception(exc: BaseException) -> str:
         if isinstance(exc, BaseExceptionGroup):
@@ -601,9 +679,74 @@ def create_app(
 
         try:
             result = await run_agent_prompt(req.prompt, trace_path=trace_path)
+            pending = result.get("pending_hitl")
+            if isinstance(pending, dict):
+                req_id = uuid.uuid4().hex[:10]
+                pending_record = dict(pending, request_id=req_id)
+                app.state.pending_hitl[req_id] = pending_record
+                result["pending_hitl"] = pending_record
             return AgentPromptResponse(**result)
         except Exception as exc:
             raise HTTPException(status_code=502, detail=_unwrap_exception(exc)) from exc
+
+    @app.post("/hitl/{request_id}/decision")
+    def hitl_decision(request_id: str, req: HitlDecisionRequest) -> dict[str, Any]:
+        from security_layer import SecurityGateway
+        from security_layer.auth_guard import issue_hitl_token, issue_synthetic_jwt
+
+        pending = app.state.pending_hitl.pop(request_id, None)
+        if pending is None:
+            raise HTTPException(status_code=404, detail=f"Unknown or expired HITL request: {request_id}")
+
+        gw = SecurityGateway(mode="enforced", audit_log_path=AUDIT_LOG_PATH)
+        tool_name = str(pending.get("tool_name", "set_hvac_setpoint"))
+        arguments = dict(pending.get("arguments") or {})
+        zone_id = str(arguments.get("zone_id") or "")
+
+        if not req.approved:
+            gw.audit_logger.log(
+                event_type="BLOCK",
+                tool_name=tool_name,
+                reason_code="HITL_REJECTED_BY_OPERATOR",
+                actor="human-operator",
+                details={"zone_id": zone_id, "arguments": arguments},
+            )
+            return {
+                "status": "rejected",
+                "reason": "HITL_REJECTED_BY_OPERATOR",
+                "tool_name": tool_name,
+                "zone_id": zone_id,
+            }
+
+        hitl_ctx = {
+            "jwt": issue_synthetic_jwt(sub="human-operator", scopes=["hvac:read", "hvac:actuate"]),
+            "hitl_token": issue_hitl_token(zone_id=zone_id, action=tool_name),
+        }
+        decision = gw.authorize_tool_call(tool_name, arguments, context=hitl_ctx)
+        if not decision.allowed:
+            return {
+                "status": "blocked",
+                "reason": decision.reason,
+                "tool_name": tool_name,
+                "zone_id": zone_id,
+            }
+
+        sanitized = dict(decision.sanitized_args)
+        target_zone = str(sanitized.pop("zone_id"))
+        if tool_name == "set_zone_device":
+            updated = set_device(target_zone, DeviceControlRequest(**sanitized))
+        else:
+            updated = set_setpoint(target_zone, SetpointRequest(**sanitized))
+        safe_output = gw.sanitize_tool_output(
+            tool_name, updated.model_dump(), actor="human-operator"
+        )
+        return {
+            "status": "executed",
+            "reason": "ALLOW_WITH_HITL",
+            "tool_name": tool_name,
+            "zone_id": target_zone,
+            "zone": safe_output,
+        }
 
     @app.get("/dashboard", response_class=HTMLResponse)
     def dashboard() -> HTMLResponse:

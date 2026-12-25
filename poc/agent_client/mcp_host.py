@@ -28,7 +28,7 @@ from config import (
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now().astimezone().isoformat()
 
 
 class BmsMcpClient:
@@ -138,7 +138,7 @@ class BmsMcpClient:
             {
                 "name": t.name,
                 "description": t.description or "",
-                "inputSchema": getattr(t, "inputSchema", {}),
+                "inputSchema": getattr(t, "inputSchema", None) or getattr(t, "input_schema", {}),
             }
             for t in result.tools
         ]

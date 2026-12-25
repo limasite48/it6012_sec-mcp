@@ -17,7 +17,7 @@ _WRITE_LOCK = threading.Lock()
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now().astimezone().isoformat()
 
 
 def _validate_localhost(host: str) -> str:

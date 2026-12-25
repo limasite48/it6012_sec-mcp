@@ -29,6 +29,6 @@
 - [x] **T4.4** Verify `run.ps1 test` / `run.ps1 demo` (and Docker build if Docker daemon is available locally).
 
 ## Stage 5 — Canonical English Report & Documentation
-- [ ] **T5.1** Update `docs/architecture-and-evidence.md` with verbatim `v0.0.9` latency benchmarks, rug-pull & ablation outputs, live-LLM captures, and updated `pytest` baseline.
-- [ ] **T5.2** Update `report.md` (canonical English draft) with `v0.0.8` parity (`PhysicsSimulator`, Vietnam legal mapping), `v0.0.9` tables & arguments (latency, Defense-in-Depth ablation, rug-pull SHA-256 pinning, cross-border LLM DLP, HITL risk-tiering, indirect data poisoning), and fix `[6]` + NIST `[10]` citations.
-- [ ] **T5.3** Final cleanliness check (`git status`, confirm `poc/.env` is not tracked, confirm all tests pass).
+- [x] **T5.1** Update `docs/architecture-and-evidence.md` with verbatim `v0.0.9` latency benchmarks, rug-pull & ablation outputs, live-LLM captures, and updated `pytest` baseline.
+- [x] **T5.2** Update `report.md` (canonical English draft) with `v0.0.8` parity (`PhysicsSimulator`, Vietnam legal mapping), `v0.0.9` tables & arguments (latency, Defense-in-Depth ablation, rug-pull SHA-256 pinning, cross-border LLM DLP, HITL risk-tiering, indirect data poisoning), and fix `[6]` + NIST `[10]` citations.
+- [x] **T5.3** Final cleanliness check (`git status`, confirm `poc/.env` is not tracked, confirm all tests pass).

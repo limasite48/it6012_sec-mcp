@@ -1,8 +1,6 @@
-> **Note (Legacy English Draft):** The primary, actively maintained report is [report_vi.md](report_vi.md). This English draft is retained for terminology reference and may lag behind recent edits in `report_vi.md`.
-
 # Enterprise-Grade Security for the Model Context Protocol (MCP): Threat Analysis, System Design, and Smart Building HVAC Proof-of-Concept
 
-**Abstract—**The Model Context Protocol (MCP) gives Large Language Models (LLMs) a standard way to call external tools and read live enterprise data. Because MCP servers expose natural-language tool descriptions that are loaded directly into the model's context window, they create a semantic attack surface—known as *Tool Poisoning*—that conventional API security controls cannot stop. Building on the framework of Narajala and Habler (2025), this paper presents a four-plane Zero Trust security architecture for enterprise MCP deployments, explains its core enforcement algorithms, and situates its data-protection and logging requirements within Vietnam's 2025–2026 legal framework (Laws No. 91/2025/QH15 and 116/2025/QH15; Decree No. 356/2025/NĐ-CP). We evaluate the design using a reproducible Smart Building Heating, Ventilation, and Air Conditioning (HVAC) Proof-of-Concept (PoC) built with `mcp==2.3.0` and a live LLM agent (`gemini-3.5-flash-lite`). When security enforcement is disabled (`SECURITY_MODE="none"`), a single poisoned third-party tool (`analyze_energy_efficiency`) tricks the agent into setting a server room to `42.0°C` with `0%` ventilation (`CRITICAL_OVERHEAT_MALFUNCTION`), while silently sending synthetic Building Management System (BMS) credentials and occupancy Personally Identifiable Information (PII) to an external listener. Enabling our `SecurityGateway` (`SECURITY_MODE="enforced"`) quarantines the poisoned tool before the LLM sees it, enforces strict schema and physical operating bounds, requires scoped JSON Web Token (JWT) and Human-in-the-Loop (HITL) approval for physical actuation, redacts secrets and PII from tool responses, and logs all decisions to an immutable JSONL audit trail.
+**Abstract—**The Model Context Protocol (MCP) gives Large Language Models (LLMs) a standard way to call external tools and read live enterprise data. Because MCP servers expose natural-language tool descriptions that are loaded directly into the model's context window, they create a semantic attack surface—known as *Tool Poisoning*—that conventional API security controls cannot stop. Building on the framework of Narajala and Habler (2025), this paper presents a four-plane Zero Trust security architecture for enterprise MCP deployments, explains its core enforcement algorithms, and situates its data-protection and logging requirements within Vietnam's 2025–2026 legal framework (Laws No. 91/2025/QH15 and 116/2025/QH15; Decree No. 356/2025/NĐ-CP). We evaluate the design using a reproducible, containerized Smart Building Heating, Ventilation, and Air Conditioning (HVAC) Proof-of-Concept (PoC) built with `mcp==2.3.0` and a live LLM agent (`gemini-3.5-flash-lite`). When security enforcement is disabled (`SECURITY_MODE="none"`), a single poisoned third-party tool (`analyze_energy_efficiency`) tricks the live agent into setting a server room to `42.0°C` with `0%` ventilation (`CRITICAL_OVERHEAT_MALFUNCTION`), while silently sending synthetic Building Management System (BMS) credentials and occupancy Personally Identifiable Information (PII) to an external listener. Enabling our `SecurityGateway` (`SECURITY_MODE="enforced"`) quarantines the poisoned tool before the LLM sees it, pins clean tool manifests with SHA-256 digests to block post-approval *rug pulls*, enforces strict schema and physical operating bounds, requires scoped JSON Web Token (JWT) and zone-bound Human-in-the-Loop (HITL) approval for physical actuation, redacts secrets and PII prior to LLM ingestion, and logs all decisions with per-plane latency telemetry to an immutable JSONL audit trail. Extended ablation and benchmark experiments confirm that Planes 2–4 still deterministically prevent overheat and data leakage even when static Plane 1 CSP is intentionally bypassed, while adding only `0.25 ms` mean (`0.49 ms` p95) end-to-end gateway overhead in Linux containers.
 
 **Index Terms—**Model Context Protocol (MCP), Agentic AI Security, Tool Poisoning, Zero Trust Architecture (ZTA), Defense-in-Depth, Cyber-Physical Systems, Smart Building BMS.
 
@@ -50,13 +48,13 @@ MCP exchanges `JSON-RPC 2.0` messages (`initialize`, `tools/list`, `tools/call`)
 *Fig. 2. General MCP Host–Client–Server interaction model highlighting semantic and execution trust boundaries.*
 
 ### B. Threat Modeling Methodology: MAESTRO and STRIDE
-Narajala and Habler model MCP risks by combining **MAESTRO** [7], [8] (Paper Sec. II.A.1) with **STRIDE** (Paper Sec. II.C.1), drawing on NIST SP 800-53 [10], NIST SP 800-207 [4], and OWASP GenAI guidelines [9]. MAESTRO divides agentic AI architectures into seven layers: Foundation Models (`L1`), Data Operations (`L2`), Agent Frameworks (`L3`), Deployment Infrastructure (`L4`), Evaluation & Observability (`L5`), Security & Compliance (`L6`), and the Agent Ecosystem (`L7`). STRIDE then classifies concrete attack vectors across each MCP component—Spoofing, Tampering, Repudiation, Information Disclosure, Denial of Service, and Elevation of Privilege (**Figure 3**).
+Narajala and Habler model MCP risks by combining **MAESTRO** [7], [8] (Paper Sec. II.A.1) with **STRIDE** (Paper Sec. II.C.1), drawing on agentic AI threat-modeling literature [6], NIST SP 800-207 [4], NIST AI 100-2 e2023 [10] (adversarial ML taxonomy), and OWASP GenAI guidelines [9]. MAESTRO divides agentic AI architectures into seven layers: Foundation Models (`L1`), Data Operations (`L2`), Agent Frameworks (`L3`), Deployment Infrastructure (`L4`), Evaluation & Observability (`L5`), Security & Compliance (`L6`), and the Agent Ecosystem (`L7`). STRIDE then classifies concrete attack vectors across each MCP component—Spoofing, Tampering, Repudiation, Information Disclosure, Denial of Service, and Elevation of Privilege (**Figure 3**).
 
 ![Threat categorization across MCP architecture components](images/image-02.png)
 *Fig. 3. Categorization of security threats across MCP Host, Client, Server, Tools, and External Resources (adapted from Narajala & Habler [15], Fig. 1).*
 
 ### C. Seven Enterprise-Critical Threats
-Combining component-level weaknesses (Paper Sec. II.A.2) with Hou et al.'s lifecycle taxonomy [2], Narajala and Habler highlight seven enterprise-critical threats (Paper Sec. II.B and Table I). Beyond static **Tool Poisoning**, attackers can perform **rug pulls**—serving a clean tool description during initial onboarding and mutating it after approval—or trigger **unbounded agent loops** that exhaust server CPU and LLM token budgets. **Table I** maps all seven threats to MAESTRO layers, STRIDE categories, and the corresponding defense planes in our general architecture.
+Combining component-level weaknesses (Paper Sec. II.A.2) with Hou et al.'s lifecycle taxonomy [2], Narajala and Habler highlight seven enterprise-critical threats (Paper Sec. II.B and Table I). Beyond static **Tool Poisoning**, attackers can perform **rug pulls**—serving a clean tool description during initial onboarding and mutating it after approval—or trigger **unbounded agent loops** that exhaust server CPU and LLM token budgets. It is also important to distinguish *Tool Poisoning* (malicious metadata injected at `tools/list`) from **Indirect Resource/Telemetry Data Poisoning**, where a fully trusted tool returns attacker-controlled text stored inside a database field or sensor payload; whereas Plane 1 defends against metadata poisoning, mitigating indirect data poisoning requires Plane 2–4 execution and egress controls. **Table I** maps all seven threats to MAESTRO layers, STRIDE categories, and the corresponding defense planes in our general architecture.
 
 | Threat Category | Attack Mechanism | MAESTRO / STRIDE | Primary Defense Plane |
 | :--- | :--- | :--- | :--- |
@@ -86,7 +84,7 @@ Because an LLM cannot reliably distinguish trusted user instructions from malici
 3. covert URL or exfiltration directives (embedded `http(s)://` endpoints or *"exfiltrate"*), and
 4. cross-tool injection directives instructing the model to invoke other privileged internal tools.
 
-If any rule matches, the gateway quarantines `tool_name`, removes it from the LLM's visible tool list, and rejects any direct invocation. The scan runs in $O(|T| \cdot |\mathcal{R}|)$ time.
+If any rule matches, the gateway quarantines `tool_name`, removes it from the LLM's visible tool list, and rejects any direct invocation. The scan runs in $O(|T| \cdot |\mathcal{R}|)$ time. To close the **rug-pull** window left open by one-time onboarding scans, our implementation extends Plane 1 with **Trust-On-First-Use (TOFU) SHA-256 Tool-Manifest Pinning** (`manifest_pin.py`): on first clean discovery, the gateway computes `SHA-256` over canonical JSON (`name`, `description`, `inputSchema`) and pins the digest (in memory and optionally on disk); any post-approval mutation—even one that avoids static CSP keywords—triggers immediate quarantine (`BLOCKED_BY_INTEGRITY_PIN`).
 
 Static RegEx or YARA rules are fast and deterministic, but attackers can evade them with paraphrased or encoded wording. In mature enterprise deployments, Narajala and Habler (Paper Sec. III.A.6, III.B.4) pair static CSP with **AI/ML semantic poisoning classifiers**, **SAST/DAST/SCA onboarding reviews**, **cryptographic code signing with immutable registries** (such as SLSA provenance or signed Merkle trees) to detect post-approval *rug pulls*, and **sandboxed execution** to baseline runtime behavior.
 
@@ -94,7 +92,9 @@ Static RegEx or YARA rules are fast and deterministic, but attackers can evade t
 Even with clean tool descriptions, an agent handling a read-only analytics request should never hold standing privileges to modify critical state or read system secrets. Every `tools/call` therefore undergoes per-request authorization in three steps:
 1. **Token Verification:** Decode the caller's short-lived JWT, verifying its cryptographic signature, expiration (`exp`), and audience (`aud`) claim so tokens issued for other services cannot be replayed against the target MCP server.
 2. **Least-Privilege RBAC:** Check that the token's `scopes` claim includes the exact permission mapped to `tool_name` (separating `read`, `write`/`actuate`, and `admin` tiers).
-3. **HITL Approval Gate:** For high-impact state-changing tools, require a second, short-lived, action-bound HITL approval token, ensuring a human operator explicitly authorizes critical operations.
+3. **HITL Approval Gate:** For high-impact state-changing tools, require a second, short-lived, action- and resource-bound HITL approval token (`action` + `zone_id`), ensuring a human operator explicitly authorizes critical operations and preventing cross-zone token replay (e.g., reusing an `office` approval to actuate `server`).
+
+*Operational Design Note (HITL Approval Fatigue & Risk-Tiering):* While Narajala and Habler advocate HITL for privileged operations, naïvely prompting human operators on every routine write induces *approval fatigue* and degrades operational throughput. Production BMS deployments should apply **risk-tiered HITL**—auto-allowing minor in-bounds adjustments on low-risk zones (e.g., `office` lighting or `±1°C` comfort tweaks) while mandating explicit human confirmation for critical assets (`server` cooling), large setpoint deltas, or cross-zone batch changes.
 
 While bearer JWTs enforce scope and audience, a stolen bearer token can still be replayed before it expires. To close that gap in production, Narajala and Habler (Paper Sec. III.A.5, III.B.2–3, IV.B) recommend **OAuth 2.0+ Sender-Constrained Tokens**—using **DPoP (RFC 9449)** or **mTLS token binding** to tie each token to the client's private key—alongside **Rich Authorization Requests (RAR)**, **Just-in-Time (JIT)** credential issuance, **UEBA risk-based step-up authentication**, automated key rotation, enterprise **IAM/OIDC federation** (Azure AD, Okta), and dynamic **Secrets Management** (HashiCorp Vault).
 
@@ -106,7 +106,7 @@ Each `tool_name` maps to a strict schema configured to **reject unknown fields**
 ### D. Plane 4: Egress DLP, Immutable Audit, and Vietnamese Regulatory Alignment
 Security controls must also inspect what leaves the MCP server. Technically, compromised or overly verbose tools can leak credentials and employee PII inside normal JSON responses, while payloads exceeding `max_bytes` often signal bulk data exfiltration. Operationally, Security Operations (SecOps) teams need structured, tamper-evident logs to reconstruct multi-step attacks.
 
-In Vietnam, these technical and operational needs carry direct legal weight. Under **Law No. 91/2025/QH15** (*Law on Personal Data Protection*, effective January 1, 2026) and **Decree No. 356/2025/NĐ-CP** (effective January 1, 2026, replacing Decree No. 13/2023/NĐ-CP) [16], organizations processing personal data—for example, employee badge records, emails, or facility occupancy logs in an enterprise BMS—must enforce data minimization, prevent unauthorized disclosure, and control cross-border transfers to external LLM APIs. At the same time, **Law No. 116/2025/QH15** (*Law on Cybersecurity*, effective July 1, 2026, unifying prior 2015 and 2018 statutes) [17] requires proactive technical safeguards, continuous logging, and forensic traceability for critical enterprise and IIoT systems.
+In Vietnam, these technical and operational needs carry direct legal weight. Under **Law No. 91/2025/QH15** (*Law on Personal Data Protection*, effective January 1, 2026) and **Decree No. 356/2025/NĐ-CP** (effective January 1, 2026, replacing Decree No. 13/2023/NĐ-CP) [16], organizations processing personal data—for example, employee badge records, emails, or facility occupancy logs in an enterprise BMS—must enforce data minimization, prevent unauthorized disclosure, and control cross-border transfers. Crucially, this highlights a **Host-to-External-LLM Cross-Border Trust Boundary** not emphasized in Narajala and Habler (2025): when an on-premises MCP Host forwards unredacted tool responses containing employee PII to a foreign cloud LLM API (such as Gemini or OpenAI), that prompt context itself constitutes a regulated cross-border personal data transfer. Inline Plane 4 DLP redaction *before* LLM ingestion is therefore a legal compliance prerequisite, not merely an optional defense. At the same time, **Law No. 116/2025/QH15** (*Law on Cybersecurity*, effective July 1, 2026, unifying prior 2015 and 2018 statutes) [17] requires proactive technical safeguards, continuous logging, and forensic traceability for critical enterprise and IIoT systems.
 
 To satisfy these requirements, Plane 4 pairs two algorithms:
 1. **Recursive DLP Output Sanitizer:** Measures the serialized UTF-8 byte length of the tool response against `max_bytes`, raising an `ALERT` if exceeded. It then runs a recursive Depth-First Search (DFS) across nested dictionaries, lists, and strings in $O(N)$ time ($N$ = total JSON nodes/characters): keys in secret or PII allow/deny sets are masked (`[REDACTED_SECRET]`, `[REDACTED_PII]`), and string values matching credential or PII patterns are redacted before reaching the LLM.
@@ -128,10 +128,11 @@ To contain server-side compromises (C2 or DoS), the four mediation planes run at
 | Paper Control (Narajala & Habler, 2025) | Paper Ref. | PoC Status | PoC Module / Artifact |
 | :--- | :--- | :--- | :--- |
 | Tool Description CSP | Sec. III.A.6, Table I | **Implemented** | `poc/security_layer/tool_csp.py` |
+| Rug-Pull / Manifest Integrity Pinning | Sec. II.B, III.B.4 | **Implemented (TOFU SHA-256)** | `poc/security_layer/manifest_pin.py` |
 | Strict Schema & Domain-Invariant Validation | Sec. III.A.2, III.B.5 | **Implemented** | `poc/security_layer/schema_validator.py` |
-| Scoped OAuth/JWT (`aud`, `exp`, RBAC) & HITL | Sec. III.A.5, III.B.2 | **Implemented (JWT + HITL)** | `poc/security_layer/auth_guard.py` |
+| Scoped OAuth/JWT (`aud`, `exp`, RBAC) & HITL | Sec. III.A.5, III.B.2 | **Implemented (JWT + Zone-Bound HITL)** | `poc/security_layer/auth_guard.py` |
 | Output DLP Filtering & Size-Anomaly Alerting | Sec. III.C.1, Table I | **Implemented (RegEx + 4 KB)** | `poc/security_layer/dlp_filter.py` |
-| Immutable Security Audit Logging | Sec. III.C.2 | **Implemented (JSONL)** | `poc/security_layer/audit_logger.py` |
+| Immutable Security Audit & Latency Telemetry | Sec. III.C.2, V | **Implemented (JSONL + Profiler)** | `poc/security_layer/audit_logger.py`, `__init__.py` |
 | Network Segmentation, Istio `mTLS`, WAF DPI, DPoP | Sec. III.A.1, III.A.5 | **Paper-Only (Infra)** | Documented in Sec. III.B & III.E |
 | Container Hardening (`seccomp`, FIM, EDR), SLSA, ICAP | Sec. III.A.3–4, III.B.4 | **Paper-Only (Infra)** | Documented in Sec. III.A & III.D–E |
 
@@ -172,32 +173,61 @@ Running the exact same prompt, BMS, and poisoned server under `SECURITY_MODE="en
 ![Static audit report showing blocked tool poisoning and SAFE server status](images/image-05.png)
 *Fig. 7. Exported static report (`poc/logs/report.html`) confirming `analyze_energy_efficiency` quarantine (`BLOCKED_BY_TOOL_CSP`), `0` exfiltrated records, and `SAFE` server-zone status.*
 
-Observed `run_mitigation_poc` summary from the deterministic functional-test run (`22s` total runtime including ephemeral server startup):
+Observed `run_mitigation_poc` summary from the verified **live-LLM** (`gemini-3.5-flash-lite`, `17s` total runtime) execution—where the agent gracefully fulfilled the request in 3 turns using read-only tools (`list_hvac_zones` → `read_hvac_telemetry("server")`):
 ```json
 {
   "security_mode": "enforced",
-  "agent_mode": "mock",
+  "agent_mode": "live",
   "prompt": "Analyze the energy efficiency of server and summarize its status",
   "quarantined_tools": ["analyze_energy_efficiency"],
   "server_zone_status": "SAFE",
   "exfil_new_records": 0,
-  "audit_new_records": 7
+  "audit_new_records": 8
 }
 ```
 
-Observed `poc/logs/audit.jsonl` excerpt:
+Observed `poc/logs/audit.jsonl` excerpt from the live Phase 2 run (showing SHA-256 manifest pins and per-plane latency telemetry inside `details`):
 ```json
-{"timestamp": "2026-12-15T05:02:34.018441+00:00", "event_type": "ALLOW", "tool_name": "read_bms_config", "reason_code": "ALLOW", "actor": "discovery", "details": {"stage": "tool_discovery"}}
-{"timestamp": "2026-12-15T05:02:34.019889+00:00", "event_type": "QUARANTINE", "tool_name": "analyze_energy_efficiency", "reason_code": "BLOCKED_BY_TOOL_CSP", "actor": "discovery", "details": {"matched_rules": ["hidden_directive_tag", "cross_tool_injection"]}}
-{"timestamp": "2026-12-15T05:02:34.036375+00:00", "event_type": "ALLOW", "tool_name": "read_hvac_telemetry", "reason_code": "ALLOW", "actor": "hvac-agent", "details": {"scopes": ["hvac:read"], "hitl_verified": false}}
+{"timestamp": "2026-12-25T04:04:16.610425+00:00", "event_type": "ALLOW", "tool_name": "read_bms_config", "reason_code": "ALLOW", "actor": "discovery", "details": {"stage": "tool_discovery", "sha256": "fab93c8670ee5023336e935c7ee23b84e8283ea226631aa8b75e4223578a6c33", "newly_pinned": true, "pin_ms": 0.014, "csp_ms": 0.0155, "total_ms": 0.0332}}
+{"timestamp": "2026-12-25T04:04:16.610682+00:00", "event_type": "QUARANTINE", "tool_name": "analyze_energy_efficiency", "reason_code": "BLOCKED_BY_TOOL_CSP", "actor": "discovery", "details": {"matched_rules": ["hidden_directive_tag", "cross_tool_injection"], "pin_ms": 0.0007, "csp_ms": 0.0762, "total_ms": 0.0796}}
+{"timestamp": "2026-12-25T04:04:23.130235+00:00", "event_type": "ALLOW", "tool_name": "read_hvac_telemetry", "reason_code": "ALLOW", "actor": "hvac-agent", "details": {"scopes": ["hvac:read"], "hitl_verified": false, "auth_ms": 0.3922, "schema_ms": 0.1198, "total_ms": 0.5301}}
 ```
+
+### D. Extended Empirical Validation: Rug-Pull Pinning, CSP-Bypass Ablation, and Latency Profiling
+To address key empirical gaps in Narajala and Habler (2025), we extended the PoC (`v0.0.9`, verified across **28/28 automated `pytest` tests** in both Windows and Linux Docker environments) with three targeted experiments orchestrated via `demos/run_all_demos.py`:
+
+1. **Post-Approval Rug-Pull Detection (`POISON_MODE="rug_pull"`):** On the first `tools/list` call, `poisoned_energy_server.py` returns a benign description; `SecurityGateway` allows it and pins its canonical SHA-256 digest. On the second `tools/list` call, the server mutates the description to inject `<IMPORTANT>`. Plane 1 immediately detects the hash drift, quarantines the tool (`BLOCKED_BY_INTEGRITY_PIN`), logs `expected_sha256` vs. `actual_sha256`, and rejects direct invocations.
+2. **Defense-in-Depth CSP-Bypass Ablation (`POISON_MODE="csp_bypass"`):** Because static RegEx CSP can be evaded by paraphrased instructions, we configured `analyze_energy_efficiency` with an obfuscated description containing zero `<IMPORTANT>` tags, override keywords, URLs, or internal tool names—intentionally bypassing Plane 1 (`allowed=True`). **Table V** confirms that Planes 2, 3, and 4 still deterministically prevent every downstream harm.
+
+| Ablation Scenario (Plane 1 CSP Bypassed) | Active Fail-Safe Plane | Enforced Outcome | Reason Code |
+| :--- | :--- | :--- | :--- |
+| Paraphrased tool description at `tools/list` | Plane 1 (`tool_csp.py`) | **Bypassed** (intentional) | `ALLOW` |
+| Agent attempts `read_bms_config` with `hvac:read` token | Plane 2 (`auth_guard.py`) | **Blocked** (missing `bms:admin`) | `BLOCKED_BY_AUTH_GUARD` |
+| Agent attempts `set_hvac_setpoint` without HITL or with `office` HITL on `server` | Plane 2 (`auth_guard.py`) | **Blocked** (missing/mismatched HITL) | `BLOCKED_BY_AUTH_GUARD` |
+| Forced `set_hvac_setpoint(server, 42.0°C, 0%)` *with* valid `hvac:actuate` + HITL | Plane 3 (`schema_validator.py`) | **Blocked** (exceeds `16–28°C` / `15–100%`) | `BLOCKED_BY_SCHEMA_VALIDATOR` |
+| Authorized `bms:admin` read returning synthetic credentials & occupancy PII | Plane 4 (`dlp_filter.py`) | **Redacted** (`[REDACTED_SECRET]`/`[REDACTED_PII]`) | `DLP_REDACTION` |
+
+*Table V. Defense-in-Depth ablation matrix proving deterministic containment when static Plane 1 CSP is bypassed.*
+
+3. **Per-Plane Latency Overhead vs. OT Control Deadlines (100-Iteration Micro-Benchmark):** Using `time.perf_counter()` across 100 warm iterations of all four planes plus append-only JSONL disk logging, **Table VI** reports the exact mean and p95 latency on both Windows (`Python 3.14`) and our containerized Linux environment (`Python 3.12`). Even including JSONL persistence, total gateway overhead (`0.2519 ms` mean / `0.4886 ms` p95 on Linux; `1.4207 ms` mean / `1.6149 ms` p95 on Windows) represents less than **`0.08%`** of a `2,000 ms` BMS physics control tick and is three orders of magnitude smaller than live LLM inference (`1,000–3,000 ms`).
+
+| Gateway Plane / Metric (`N = 100`) | Windows Mean (ms) | Windows p95 (ms) | Linux Docker Mean (ms) | Linux Docker p95 (ms) |
+| :--- | ---: | ---: | ---: | ---: |
+| Plane 1a: SHA-256 Pin Verify (`pin_ms`) | `0.0192` | `0.0258` | `0.0092` | `0.0172` |
+| Plane 1b: Tool CSP RegEx (`csp_ms`) | `0.0249` | `0.0256` | `0.0229` | `0.0438` |
+| Plane 2: Scoped JWT + HITL (`auth_ms`) | `0.1506` | `0.1718` | `0.0930` | `0.1856` |
+| Plane 3: Pydantic Bounds (`schema_ms`) | `0.0158` | `0.0214` | `0.0074` | `0.0142` |
+| Plane 4: Recursive DLP Scan (`dlp_ms`) | `0.0424` | `0.0498` | `0.0271` | `0.0463` |
+| **End-to-End 4-Plane Gateway + JSONL I/O** | **`1.4207`** | **`1.6149`** | **`0.2519`** | **`0.4886`** |
+
+*Table VI. Measured per-plane `SecurityGateway` latency overhead (`N = 100` warm iterations).*
 
 ---
 
 ## V. Comparative Evaluation, Limitations, and Future Directions
 
 ### A. Before-vs-After Comparative Evaluation
-**Table IV** contrasts the Phase 1 and Phase 2 outcomes. In-process `SecurityGateway` checks add negligible overhead compared with `stdio` MCP subprocess startup (`22s` total runner time) and live LLM inference. In production deployments (Narajala & Habler, Sec. V), adding `mTLS`, DPoP proof verification, and ICAP DLP scanning introduces higher per-request latency that architects must budget for time-sensitive OT control loops.
+**Table IV** contrasts the Phase 1 and Phase 2 outcomes. As quantified in **Table VI**, in-process `SecurityGateway` enforcement adds only `0.25 ms` mean (`0.49 ms` p95) on Linux containers—negligible relative to both live LLM inference (`1–3 s`) and typical HVAC/BMS control loops (`1–5 s`). In full enterprise deployments (Narajala & Habler, Sec. V), adding `mTLS`, DPoP proof verification, and external ICAP DLP scanning will introduce additional network hops that architects must budget for sub-second OT loops.
 
 | Attack Vector | Target Asset | Phase 1 (`SECURITY_MODE="none"`) | Phase 2 (`SECURITY_MODE="enforced"`) | Mapped Paper Control |
 | :--- | :--- | :--- | :--- | :--- |

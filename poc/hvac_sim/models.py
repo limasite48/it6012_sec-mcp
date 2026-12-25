@@ -87,3 +87,10 @@ class AgentPromptResponse(BaseModel):
     tool_calls: list[dict[str, Any]]
     security_mode: str
     agent_mode: str
+    pending_hitl: dict[str, Any] | None = None
+
+
+class HitlDecisionRequest(BaseModel):
+    """Human operator Approve / Reject decision for a pending critical actuation."""
+
+    approved: bool
