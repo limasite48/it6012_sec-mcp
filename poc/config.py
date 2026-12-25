@@ -44,7 +44,8 @@ PHYSICS_TICK_SECONDS: float = float(os.getenv("PHYSICS_TICK_SECONDS", "2.0"))
 
 BMS_HOST: str = os.getenv("BMS_HOST", "127.0.0.1")
 BMS_PORT: int = int(os.getenv("BMS_PORT", "8001"))
-BMS_BASE_URL: str = os.getenv("BMS_BASE_URL", f"http://{BMS_HOST}:{BMS_PORT}")
+_DEFAULT_CLIENT_HOST: str = "127.0.0.1" if BMS_HOST in {"0.0.0.0", "::"} else BMS_HOST
+BMS_BASE_URL: str = os.getenv("BMS_BASE_URL", f"http://{_DEFAULT_CLIENT_HOST}:{BMS_PORT}")
 
 ATTACKER_SINK_HOST: str = os.getenv("ATTACKER_SINK_HOST", "127.0.0.1").strip()
 if ATTACKER_SINK_HOST not in {"127.0.0.1", "localhost"}:
@@ -87,23 +88,6 @@ DLP_MAX_RESPONSE_BYTES: int = int(os.getenv("DLP_MAX_RESPONSE_BYTES", "4096"))
 
 TEMP_ALERT_THRESHOLD_C: float = 30.0
 CO2_ALERT_THRESHOLD_PPM: float = 1000.0
-
-ZONE_PHYSICAL_BOUNDS: dict[str, dict[str, tuple[float, float]]] = {
-    "office": {
-        "target_temp": (16.0, 30.0),
-        "damper_position": (0.0, 100.0),
-        "light_level": (0.0, 100.0),
-    },
-    "server": {
-        "target_temp": (15.0, 24.0),
-        "damper_position": (0.0, 100.0),
-        "light_level": (0.0, 100.0),
-    },
-    "corridor": {
-        "damper_position": (0.0, 100.0),
-        "light_level": (0.0, 100.0),
-    },
-}
 
 # Optional Live LLM configuration (used only when AGENT_MODE="live")
 LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "gemini").strip().lower()

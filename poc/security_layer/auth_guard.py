@@ -102,6 +102,7 @@ def verify_jwt(token: str, secret: str | None = None) -> dict[str, Any]:
 def verify_hitl_token(
     token: str,
     expected_action: str = "set_hvac_setpoint",
+    expected_zone_id: str | None = None,
     secret: str | None = None,
 ) -> dict[str, Any]:
     """Verify a synthetic Human-in-the-Loop approval token for critical actuator writes."""
@@ -120,10 +121,18 @@ def verify_hitl_token(
         raise AuthGuardError(
             f"HITL token action mismatch: expected {expected_action!r}, got {claims.get('action')!r}"
         )
+    if expected_zone_id is not None and claims.get("zone_id") != expected_zone_id:
+        raise AuthGuardError(
+            f"HITL token zone_id mismatch: expected {expected_zone_id!r}, got {claims.get('zone_id')!r}"
+        )
     return claims
 
 
-def authorize(tool_name: str, context: dict[str, Any] | None) -> AuthResult:
+def authorize(
+    tool_name: str,
+    context: dict[str, Any] | None,
+    expected_zone_id: str | None = None,
+) -> AuthResult:
     """Enforce JWT validity, least-privilege tool scope, and HITL approval."""
     ctx = context or {}
     token = ctx.get("jwt")
@@ -145,7 +154,11 @@ def authorize(tool_name: str, context: dict[str, Any] | None) -> AuthResult:
         hitl_token = ctx.get("hitl_token")
         if not hitl_token or not isinstance(hitl_token, str):
             raise AuthGuardError(f"Missing HITL approval token for {tool_name}")
-        verify_hitl_token(hitl_token, expected_action=tool_name)
+        verify_hitl_token(
+            hitl_token,
+            expected_action=tool_name,
+            expected_zone_id=expected_zone_id,
+        )
         hitl_verified = True
 
     return AuthResult(

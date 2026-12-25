@@ -1,5 +1,13 @@
 <!--
 Sync Impact Report:
+- Version change: 1.0.0 -> 1.0.1 (PATCH)
+- Modified principles: Principle VI amended to authorize Slice 4 (004-expand-features) under a minimalist 3-file SDD layout (spec.md, plan.md, tasks.md) while retaining mandatory pytest verification.
+- Added sections: None
+- Removed sections: None
+- Follow-up TODOs: None
+-->
+<!--
+Sync Impact Report (1.0.0):
 - Version change: template (unratified) -> 1.0.0 (initial ratification)
 - Modified principles: Replaced template placeholders with 6 project-specific principles (I–VI)
 - Added sections: Principle VI (Vertical-Slice SDD & Tech Stack Discipline), Technology Stack & Environment Constraints, SDD Workflow & Quality Gates, Governance
@@ -45,7 +53,7 @@ All credentials, API keys, JWT signing secrets, and occupancy/badge PII MUST be 
 
 ### VI. Vertical-Slice SDD & Tech Stack Discipline
 
-Development MUST proceed in three vertical slices—`001-hvac-mcp-baseline`, `002-hvac-attack-poc`, and `003-hvac-mitigation-poc`—following the `<spec-kit>` SDD pipeline (`specify → clarify → plan → checklist → tasks → analyze → implement → converge`). Every slice MUST ship with automated `pytest` tests verifying its acceptance criteria before advancing.
+Development MUST proceed in vertical slices—`001-hvac-mcp-baseline`, `002-hvac-attack-poc`, `003-hvac-mitigation-poc`, and `004-expand-features`—following the `<spec-kit>` SDD pipeline. Slices `001`–`003` use the full pipeline (`specify → clarify → plan → checklist → tasks → analyze → implement → converge`); Slice `004-expand-features` MAY use a minimalist 3-file SDD layout (`spec.md`, `plan.md`, `tasks.md`) to balance rigor with delivery deadlines. Every slice MUST ship with automated `pytest` tests verifying its acceptance criteria before advancing.
 
 ## Technology Stack & Environment Constraints
 
@@ -65,4 +73,4 @@ Development MUST proceed in three vertical slices—`001-hvac-mcp-baseline`, `00
 - **Amendment & Versioning Policy:** Amendments follow semantic versioning (`MAJOR`: incompatible principle removal/redefinition; `MINOR`: new principle or material expansion; `PATCH`: wording/clarification refinements) and MUST update `Last Amended` in ISO `YYYY-MM-DD` format.
 - **Compliance Review:** Every `/speckit-plan` and `/speckit-analyze` run MUST verify alignment with Principles I–VI before `/speckit-implement`.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-08 | **Last Amended**: 2026-12-08
+**Version**: 1.0.1 | **Ratified**: 2026-12-08 | **Last Amended**: 2026-12-25

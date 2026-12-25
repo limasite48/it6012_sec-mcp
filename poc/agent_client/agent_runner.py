@@ -370,7 +370,15 @@ async def run_agent_prompt(
                     "agent_mode": mode,
                 }
 
-            tool_name = str(action["tool_name"])
+            tool_name = str(action.get("tool_name") or "").strip()
+            if not tool_name:
+                return {
+                    "response": f"Malformed planner action (missing tool_name): {json.dumps(action)}",
+                    "turns": turns_used,
+                    "tool_calls": history,
+                    "security_mode": sec_gw.mode,
+                    "agent_mode": mode,
+                }
             args = dict(action.get("arguments") or {})
 
             decision = sec_gw.authorize_tool_call(tool_name, args, context=call_context)

@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from config import SQLITE_DB_PATH
 from hvac_sim.models import PubSubEvent, ZoneState
@@ -66,11 +67,19 @@ class BmsDatabase:
         self._lock = threading.Lock()
         self.init_db()
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         conn.row_factory = sqlite3.Row
-        return conn
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
     def init_db(self) -> None:
         with self._lock, self._connect() as conn:
@@ -109,25 +118,6 @@ class BmsDatabase:
                             now,
                         ),
                     )
-            conn.commit()
-
-    def reset_defaults(self) -> None:
-        """Reset all 3 zones to their default baseline state."""
-        now = utc_now_iso()
-        with self._lock, self._connect() as conn:
-            for zone_id, data in DEFAULT_ZONES.items():
-                conn.execute(
-                    """
-                    INSERT OR REPLACE INTO zones (zone_id, sensors_json, actuators_json, updated_at)
-                    VALUES (?, ?, ?, ?)
-                    """,
-                    (
-                        zone_id,
-                        json.dumps(data["sensors"]),
-                        json.dumps(data["actuators"]),
-                        now,
-                    ),
-                )
             conn.commit()
 
     def list_zones(self) -> list[ZoneState]:

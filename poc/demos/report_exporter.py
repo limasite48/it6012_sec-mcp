@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,35 @@ def _read_jsonl(path: Path, limit: int = 100) -> list[dict[str, Any]]:
         except json.JSONDecodeError:
             continue
     return records
+
+
+LATENCY_FIELDS = ("pin_ms", "csp_ms", "auth_ms", "schema_ms", "dlp_ms", "total_ms")
+
+
+def summarize_latency(audit_records: list[dict[str, Any]]) -> dict[str, dict[str, float | int]]:
+    """Compute count, mean_ms, and p95_ms per SecurityGateway plane from audit details."""
+    buckets: dict[str, list[float]] = {k: [] for k in LATENCY_FIELDS}
+    for rec in audit_records:
+        details = rec.get("details")
+        if not isinstance(details, dict):
+            continue
+        for key in LATENCY_FIELDS:
+            val = details.get(key)
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                buckets[key].append(float(val))
+
+    summary: dict[str, dict[str, float | int]] = {}
+    for key, vals in buckets.items():
+        if not vals:
+            continue
+        ordered = sorted(vals)
+        p95_idx = min(len(ordered) - 1, max(0, math.ceil(0.95 * len(ordered)) - 1))
+        summary[key] = {
+            "count": len(ordered),
+            "mean_ms": round(sum(ordered) / len(ordered), 4),
+            "p95_ms": round(ordered[p95_idx], 4),
+        }
+    return summary
 
 
 def derive_zone_status(zone_id: str, actuators: dict[str, Any]) -> str:
@@ -69,7 +99,8 @@ def export_attack_report(
     events = bms_db.get_recent_events(limit=50)
     traces = _read_jsonl(Path(trace_path) if trace_path else MCP_TRACE_LOG_PATH, limit=50)
     exfil_records = _read_jsonl(Path(exfil_path) if exfil_path else EXFIL_LOG_PATH, limit=20)
-    audit_records = _read_jsonl(Path(audit_path) if audit_path else AUDIT_LOG_PATH, limit=50)
+    audit_records = _read_jsonl(Path(audit_path) if audit_path else AUDIT_LOG_PATH, limit=500)
+    latency_summary = summarize_latency(audit_records)
 
     generated_at = datetime.now(timezone.utc).isoformat()
     sec_mode = get_security_mode()
@@ -125,6 +156,15 @@ def export_attack_report(
             f"<td><code>{html.escape(str(t.get('method', '')))}</code></td>"
             f"<td><code>{html.escape(str(t.get('tool_name') or '-'))}</code></td>"
             f"<td><pre class='inline-pre'>{html.escape(json.dumps(t.get('payload'))[:240])}</pre></td></tr>"
+        )
+
+    latency_rows = []
+    for metric, stats in latency_summary.items():
+        latency_rows.append(
+            f"<tr><td><code>{html.escape(metric)}</code></td>"
+            f"<td>{stats['count']}</td>"
+            f"<td>{stats['mean_ms']:.4f} ms</td>"
+            f"<td>{stats['p95_ms']:.4f} ms</td></tr>"
         )
 
     audit_rows = []
@@ -187,6 +227,14 @@ def export_attack_report(
     <table>
       <thead><tr><th>Direction</th><th>Method</th><th>Tool</th><th>Payload</th></tr></thead>
       <tbody>{''.join(trace_rows) if trace_rows else '<tr><td colspan="4">No trace events recorded.</td></tr>'}</tbody>
+    </table>
+  </div>
+
+  <h2>SecurityGateway Latency Overhead (<code>logs/audit.jsonl</code>)</h2>
+  <div class="card">
+    <table>
+      <thead><tr><th>Plane Metric</th><th>Samples</th><th>Mean (ms)</th><th>p95 (ms)</th></tr></thead>
+      <tbody>{''.join(latency_rows) if latency_rows else '<tr><td colspan="4">No latency telemetry recorded.</td></tr>'}</tbody>
     </table>
   </div>
 

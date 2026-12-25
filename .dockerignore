@@ -1,0 +1,15 @@
+.git
+.gitignore
+**/__pycache__
+**/*.pyc
+poc/.venv
+poc/.uv-cache
+poc/.pytest_cache
+poc/.env
+poc/logs
+poc/data
+topic-paper
+images
+specs
+docs
+*.md

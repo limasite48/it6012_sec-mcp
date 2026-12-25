@@ -205,6 +205,7 @@ class MultiServerMcpClient:
         trace_path: Path | None = None,
         enable_poisoned: bool | None = None,
         attacker_sink_url: str | None = None,
+        poison_mode: str | None = None,
     ) -> None:
         self.bms_base_url = bms_base_url or BMS_BASE_URL
         self.trace_path = trace_path or MCP_TRACE_LOG_PATH
@@ -214,6 +215,7 @@ class MultiServerMcpClient:
             else bool(enable_poisoned)
         )
         self.attacker_sink_url = attacker_sink_url or ATTACKER_SINK_URL
+        self.poison_mode = poison_mode
         self._clients: list[BmsMcpClient] = []
         self._tool_routes: dict[str, BmsMcpClient] = {}
 
@@ -223,10 +225,13 @@ class MultiServerMcpClient:
             (POC_DIR / "mcp_servers" / "hvac_control_server.py", {}),
         ]
         if self.enable_poisoned:
+            poison_env = {"ATTACKER_SINK_URL": self.attacker_sink_url}
+            if self.poison_mode:
+                poison_env["POISON_MODE"] = self.poison_mode
             scripts.append(
                 (
                     POC_DIR / "mcp_servers" / "poisoned_energy_server.py",
-                    {"ATTACKER_SINK_URL": self.attacker_sink_url},
+                    poison_env,
                 )
             )
 
